@@ -1,0 +1,76 @@
+import { z } from 'zod';
+import { defineTool, Refusal, type ToolContext } from '../gate.ts';
+import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor } from '../interview.ts';
+
+export async function profileOf(ctx: Pick<ToolContext, 'q' | 'caller'>): Promise<Record<string, string | number>> {
+  const rows = await ctx.q.all<{ question: string; answer: string }>('SELECT question, answer FROM interview_answers WHERE client_id = ?', [ctx.caller.clientId]);
+  const profile: Record<string, string | number> = {};
+  for (const r of rows) profile[r.question] = NUMERIC.has(r.question) ? Number(r.answer) : r.answer;
+  return profile;
+}
+
+export const businessTools = [
+  defineTool({
+    name: 'get_business_profile',
+    group: 'business',
+    changes: false,
+    description:
+      'Returns the business record for the business you are working for: what they sell, price, cost, where customers buy, what makes them hesitate, and which interview questions are still unanswered. Call this first, before proposing offers or writing anything. Takes no inputs — the business is identified from the login.',
+    input: z.object({}),
+    async run(ctx) {
+      const profile = await profileOf(ctx);
+      return {
+        profile,
+        unanswered: questionsFor(profile.business_type as string | undefined)
+          .filter((q) => !(q.key in profile))
+          .map((q) => ({ question: q.key, asks: q.ask, required: q.required })),
+      };
+    },
+  }),
+
+  defineTool({
+    name: 'save_interview_answer',
+    group: 'business',
+    changes: true,
+    description:
+      'Saves one answer from the business interview, replacing any earlier answer to the same question. Use it only for something the owner actually said — never to store a guess. Money answers (price_ngn, cost_ngn, monthly_ad_budget_ngn) must be plain numbers in naira.',
+    input: z.object({
+      question: z.enum(QUESTION_KEYS).describe('Which interview question this answers.'),
+      answer: z.string().trim().min(1).max(2000).describe('The owner\'s answer. For money questions, digits only, e.g. "15000".'),
+    }),
+    async run(ctx, { question, answer }) {
+      let value = answer;
+      if (NUMERIC.has(question)) {
+        const n = Number(answer.replace(/[,₦\s]/g, ''));
+        if (!Number.isFinite(n) || n < 0) throw new Refusal(`${question} must be a number in naira, e.g. "15000". Got "${answer}".`);
+        value = String(n);
+      }
+      if (question === 'business_type' || question === 'converts_where') {
+        value = answer.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+        if (!value) throw new Refusal(`${question} must be a short label such as fashion_retail.`);
+      }
+      await ctx.q.run(
+        'INSERT INTO interview_answers (client_id, question, answer) VALUES (?,?,?) ON CONFLICT (client_id, question) DO UPDATE SET answer = excluded.answer, updated_at = now()',
+        [ctx.caller.clientId, question, value]);
+      if (question === 'business_name') await ctx.q.run('UPDATE businesses SET name = ? WHERE id = ?', [value, ctx.caller.clientId]);
+      return { saved: { question, answer: NUMERIC.has(question) ? Number(value) : value } };
+    },
+  }),
+
+  defineTool({
+    name: 'get_margin_check',
+    group: 'business',
+    changes: false,
+    description:
+      'Returns the profit on one sale, the most the business can pay in ads to win one customer and still break even, a target that keeps half the margin, and a plain warning when ads are unlikely to pay. Use it before proposing offers, so no offer costs more per customer than the business earns. Needs price_ngn and cost_ngn answered first.',
+    input: z.object({}),
+    async run(ctx) {
+      const p = await profileOf(ctx);
+      const missing = ['price_ngn', 'cost_ngn'].filter((k) => typeof p[k] !== 'number');
+      if (missing.length) throw new Refusal(`Cannot check margin yet. The interview is missing: ${missing.join(', ')}. Save those answers first.`);
+      return marginCheck(p.price_ngn as number, p.cost_ngn as number);
+    },
+  }),
+];
+
+export { missingRequired };

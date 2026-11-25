@@ -1,0 +1,43 @@
+{
+  "name": "ai-ads",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Craft — ads that sell, for Nigerian businesses: web app, campaign worker and MCP platform server",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d --wait",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "worker": "node --disable-warning=ExperimentalWarning src/worker.ts",
+    "platform": "node --disable-warning=ExperimentalWarning src/mcp/bin/platform-stdio.ts",
+    "owner": "node --disable-warning=ExperimentalWarning src/mcp/bin/owner.ts",
+    "seed": "node --disable-warning=ExperimentalWarning src/mcp/bin/owner.ts seed",
+    "docs": "node --disable-warning=ExperimentalWarning src/mcp/bin/tool-list.ts",
+    "testset": "node --disable-warning=ExperimentalWarning src/testset/run.ts",
+    "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"test/*.test.ts\"",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "1.9.0",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@tailwindcss/postcss": "4.3.5",
+    "next": "16.4.6",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@types/node": "24",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2"
+  }
+}

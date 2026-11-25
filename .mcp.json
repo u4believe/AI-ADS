@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "aiads-platform": {
+      "command": "node",
+      "args": ["--disable-warning=ExperimentalWarning", "src/mcp/bin/platform-stdio.ts"],
+      "env": {
+        "AIADS_CLIENT_ID": "demo",
+        "AIADS_ROLE": "developer"
+      }
+    }
+  }
+}

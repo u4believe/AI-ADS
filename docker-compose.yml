@@ -1,0 +1,20 @@
+# Local Postgres with the vector extension (the spec's database). Port 5433 so it does not clash with other projects.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    container_name: aiads-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aiads
+      POSTGRES_PASSWORD: aiads
+      POSTGRES_DB: aiads
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - aiads-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiads"]
+      interval: 3s
+      retries: 20
+volumes:
+  aiads-db:

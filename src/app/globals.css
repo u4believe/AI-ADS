@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* The Craft look: dark zinc surfaces, a pink → rose → orange accent, Geist for text, Plus Jakarta Sans for headings. */
+@theme {
+  --color-ink: #f4f4f5;
+  --color-muted: #a1a1aa;
+  --color-faint: #71717a;
+  --color-line: #27272a;
+  --color-line-strong: #3f3f46;
+  --color-paper: #131315;
+  --color-card: #18181b;
+  --color-raised: #27272a;
+  --color-brand: #ec4899;
+  --color-brand-dark: #db2777;
+  --color-brand-light: #f472b6;
+  --color-brand-soft: rgba(236, 72, 153, 0.12);
+  --color-rose: #f43f5e;
+  --color-sun: #fb923c;
+  --color-good: #34d399;
+  --color-good-soft: rgba(16, 185, 129, 0.12);
+  --color-warn: #fbbf24;
+  --color-warn-soft: rgba(251, 191, 36, 0.1);
+  --color-bad: #f87171;
+  --color-bad-soft: rgba(248, 113, 113, 0.1);
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Plus Jakarta Sans", "Geist", ui-sans-serif, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, monospace;
+}
+
+html { scroll-behavior: smooth; color-scheme: dark; }
+body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); }
+h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
+::selection { background: rgba(236, 72, 153, 0.3); }
+
+.text-gradient {
+  background: linear-gradient(95deg, var(--color-brand), var(--color-rose) 48%, var(--color-sun));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+.bg-gradient-brand { background: linear-gradient(90deg, var(--color-brand), var(--color-sun)); }
+.dot-grid { background-image: radial-gradient(#2c2c31 1px, transparent 1px); background-size: 32px 32px; }
+
+@keyframes crPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.animate-soft-pulse { animation: crPulse 1.6s ease-in-out infinite; }

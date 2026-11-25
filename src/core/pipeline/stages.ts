@@ -1,0 +1,230 @@
+/**
+ * The campaign pipeline (build steps 7–11). Each stage asks a model through the gateway and saves
+ * the result through the gated tools, under that agent's own role — so the Strategist cannot save
+ * hooks and no agent can approve, here exactly as over MCP.
+ *
+ * Stages are resumable: each looks at what the campaign already has and does only what is missing,
+ * so a retried job never duplicates work.
+ */
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { CapReached, type Gateway } from '../ai/gateway.ts';
+import { Refusal, runTool, type Platform, type Role } from '../gate.ts';
+import { TOOLS } from '../tools/index.ts';
+import { AngleInput, BEST_HOOKS, OfferInput, PLATFORMS } from '../tools/campaign.ts';
+import * as P from './prompts.ts';
+
+/** A failure the owner should see in plain words; not retried. */
+export class StageFailure extends Error {}
+
+export interface StageContext {
+  platform: Platform;
+  gateway: Gateway;
+  clientId: string;
+  campaignId: string;
+}
+
+const HOOKS_TO_WRITE = 30;
+
+async function tool<T = any>(ctx: StageContext, role: Role, name: string, input: Record<string, unknown> = {}): Promise<T> {
+  const changes = TOOLS.get(name)?.changes;
+  const out = await runTool(ctx.platform, TOOLS, { clientId: ctx.clientId, role }, name, changes ? { request_id: randomUUID(), ...input } : input);
+  if (!out.ok) throw out.cap ? new CapReached(out.message) : out.kind === 'refused' ? new Refusal(out.message) : new Error(out.message);
+  return out.result as T;
+}
+
+/**
+ * Generates, then saves. If the save is refused (a near-copy, a repeat, a wrong angle id),
+ * the refusal goes back to the model once so it can fix exactly that.
+ */
+async function generateAndSave<S extends z.ZodType>(
+  ctx: StageContext,
+  gen: { task: Parameters<Gateway['generate']>[0]['task']; promptVersion: string; system: string; user: string; schema: S; maxTokens?: number },
+  save: (out: z.infer<S>) => Promise<unknown>,
+): Promise<z.infer<S>> {
+  let user = gen.user;
+  for (let attempt = 1; ; attempt++) {
+    const out = await ctx.gateway.generate({ ...gen, user, clientId: ctx.clientId, campaignId: ctx.campaignId });
+    try {
+      await save(out);
+      return out;
+    } catch (err) {
+      if (!(err instanceof Refusal) || attempt >= 3) throw err;
+      user = `${gen.user}\n\n${P.section('YOUR PREVIOUS ANSWER WAS REJECTED', `${err.message}\nFix exactly this and answer again in full.`)}`;
+    }
+  }
+}
+
+/** Scope guard (build step 4): runs before the first expensive call of a campaign. */
+export const ScopeVerdict = z.object({ in_scope: z.boolean(), reason: z.string().max(400) });
+
+export async function checkScope(gateway: Gateway, clientId: string, text: string, campaignId?: string): Promise<z.infer<typeof ScopeVerdict>> {
+  return gateway.generate({
+    clientId, campaignId, task: 'scope_guard', promptVersion: P.VERSIONS.scope_guard,
+    system: P.SCOPE_GUARD_SYSTEM,
+    user: `Is this request in scope?\n\n<request>\n${text.slice(0, 4000)}\n</request>`,
+    schema: ScopeVerdict, maxTokens: 1000,
+  });
+}
+
+export async function runOffers(ctx: StageContext): Promise<void> {
+  const c = await tool(ctx, 'strategist', 'get_campaign', { campaign_id: ctx.campaignId });
+  if (c.offers.length) return;
+  const { profile } = await tool(ctx, 'strategist', 'get_business_profile');
+
+  const scope = await checkScope(ctx.gateway, ctx.clientId, `Advertise: ${profile.what_they_sell}\nBusiness: ${profile.business_name} (${profile.business_type})\nGoal: ${c.goal ?? 'more sales'}`, ctx.campaignId);
+  if (!scope.in_scope) throw new StageFailure(`This doesn't look like advertising for your business, so we stopped before writing anything: ${scope.reason}`);
+
+  const margin = await tool(ctx, 'strategist', 'get_margin_check');
+  const { patterns } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'offer' });
+  await generateAndSave(ctx, {
+    task: 'offers', promptVersion: P.VERSIONS.offers, system: P.strategistSystem(),
+    user: [P.OFFERS_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('GOAL', c.goal ?? 'More sales'), P.section('PATTERNS', patterns)].join('\n\n'),
+    schema: z.object({ offers: z.array(OfferInput).length(3) }),
+  }, (out) => tool(ctx, 'strategist', 'save_offers', { campaign_id: ctx.campaignId, offers: out.offers }));
+}
+
+export async function runAngles(ctx: StageContext): Promise<void> {
+  const c = await tool(ctx, 'strategist', 'get_campaign', { campaign_id: ctx.campaignId });
+  if (c.angles.length) return;
+  const offer = c.offers.find((o: any) => o.approved);
+  if (!offer) throw new StageFailure('Choose an offer first.');
+  const { profile } = await tool(ctx, 'strategist', 'get_business_profile');
+  const { patterns } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'angle' });
+  await generateAndSave(ctx, {
+    task: 'angles', promptVersion: P.VERSIONS.angles, system: P.strategistSystem(),
+    user: [P.ANGLES_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('PATTERNS', patterns)].join('\n\n'),
+    schema: z.object({ angles: z.array(AngleInput).length(5) }),
+  }, (out) => tool(ctx, 'strategist', 'save_angles', { campaign_id: ctx.campaignId, angles: out.angles }));
+}
+
+const HookOut = z.object({
+  text: z.string(),
+  angle_id: z.string(),
+  language_style: z.enum(['english', 'pidgin', 'mixed']),
+  hook_type: z.enum(['question', 'bold_claim', 'story', 'proof', 'demonstration', 'offer_first']),
+  platform: z.enum(PLATFORMS),
+  pattern_id: z.string().nullable(),
+});
+const hooksFor = (out: { hooks: z.infer<typeof HookOut>[] }) => out.hooks.map(({ pattern_id, ...h }) => (pattern_id ? { ...h, pattern_id } : h));
+
+const CriticOut = z.object({
+  scores: z.array(z.object({
+    hook_id: z.string(), score: z.number(), cliche: z.number(), distinctness: z.number(), language_style: z.number(), three_second_fit: z.number(), reason: z.string(),
+  })),
+});
+
+/** Hooks and Critic (build step 9): 30 hooks, scored; the bottom half is discarded and rewritten; the best ten are shown. */
+export async function runHooks(ctx: StageContext): Promise<void> {
+  let c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+  const angles = c.angles.filter((a: any) => a.approved);
+  if (!angles.length) throw new StageFailure('Choose three angles first.');
+  const { profile } = await tool(ctx, 'copywriter', 'get_business_profile');
+  const offer = c.offers.find((o: any) => o.approved);
+  const brief = [P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles)];
+  const { patterns } = await tool(ctx, 'copywriter', 'search_patterns', { business_type: profile.business_type, stage: 'hook', limit: 10 });
+  const schema = (n: number) => z.object({ hooks: z.array(HookOut).length(n) });
+
+  // 1. First draft of 30, unless a previous attempt already saved them.
+  if (!c.hooks.length) {
+    await generateAndSave(ctx, {
+      task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
+      user: [P.HOOKS_TASK(HOOKS_TO_WRITE), ...brief, P.section('PATTERNS', patterns)].join('\n\n'), schema: schema(HOOKS_TO_WRITE),
+    }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
+  }
+
+  // 2. The Critic scores everything unscored. On the first round it discards the bottom half.
+  const score = async (firstRound: boolean) => {
+    c = await tool(ctx, 'critic', 'get_campaign', { campaign_id: ctx.campaignId });
+    const unscored = c.hooks.filter((h: any) => !h.discarded && h.critic_score === null);
+    if (!unscored.length) return;
+    const kept = c.hooks.filter((h: any) => !h.discarded && h.critic_score !== null).map((h: any) => h.text);
+    const out = await ctx.gateway.generate({
+      clientId: ctx.clientId, campaignId: ctx.campaignId, task: 'critic', promptVersion: P.VERSIONS.critic, system: P.criticSystem(),
+      user: [P.CRITIC_TASK, ...brief, P.section('HOOKS', unscored.map((h: any) => ({ id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style, hook_type: h.hook_type, platform: h.platform }))),
+        kept.length ? P.section('ALREADY KEPT (for distinctness)', kept) : ''].join('\n\n'),
+      schema: CriticOut,
+    });
+    const ids = new Set(unscored.map((h: any) => h.id));
+    const scores = out.scores.filter((s) => ids.has(s.hook_id)).map((s) => ({ ...s, score: clamp(s.score), cliche: clamp(s.cliche), distinctness: clamp(s.distinctness), language_style: clamp(s.language_style), three_second_fit: clamp(s.three_second_fit), reason: s.reason.slice(0, 600) || 'No reason given.' }));
+    if (scores.length < ids.size) throw new Error(`The Critic scored ${scores.length} of ${ids.size} hooks.`);
+    // The bottom half is discarded by rule, not by the model's say-so.
+    const cut = firstRound ? Math.floor(scores.length / 2) : 0;
+    const bottom = new Set([...scores].sort((a, b) => a.score - b.score).slice(0, cut).map((s) => s.hook_id));
+    await tool(ctx, 'critic', 'save_critic_scores', { campaign_id: ctx.campaignId, scores: scores.map((s) => ({ ...s, discard: bottom.has(s.hook_id) })) });
+  };
+  const discardedSoFar = () => c.hooks.filter((h: any) => h.discarded);
+  await score(discardedSoFar().length === 0 && c.hooks.length <= HOOKS_TO_WRITE);
+
+  // 3. Replace what was discarded, once, then score the replacements.
+  c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+  const discarded = discardedSoFar();
+  const live = c.hooks.filter((h: any) => !h.discarded);
+  if (discarded.length && live.length < HOOKS_TO_WRITE) {
+    const n = HOOKS_TO_WRITE - live.length;
+    await generateAndSave(ctx, {
+      task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
+      user: [P.REPLACEMENT_TASK(n), ...brief,
+        P.section('DISCARDED', discarded.map((h: any) => ({ text: h.text, angle_id: h.angle_id, critic_reason: h.critic_reason }))),
+        P.section('KEPT', live.map((h: any) => h.text)), P.section('PATTERNS', patterns)].join('\n\n'),
+      schema: schema(n),
+    }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
+    await score(false);
+  }
+  c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+  if (c.best_hook_ids.length < Math.min(BEST_HOOKS, 3)) throw new Error('Too few hooks survived the Critic.');
+}
+
+const clamp = (n: number) => Math.max(0, Math.min(10, Number.isFinite(n) ? n : 0));
+
+const AdOut = z.object({
+  hook_id: z.string(),
+  platform: z.enum(PLATFORMS),
+  primary_text: z.string(),
+  headline: z.string(),
+  call_to_action: z.string(),
+  video_script: z.array(z.object({ time: z.string(), spoken: z.string(), on_screen: z.string() })),
+  shot_list: z.array(z.string()),
+});
+
+const TrackingOut = z.object({
+  converts_where: z.string(), conversion: z.string(), objective: z.string(), steps: z.array(z.string()),
+  link_tags: z.string().nullable(), record_sales: z.string(), how_to_read_results: z.string(),
+});
+
+/** Copy and briefs (step 10) then the tracking plan (step 11). */
+export async function runCopy(ctx: StageContext): Promise<void> {
+  let c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+  const starred = c.hooks.filter((h: any) => h.selected);
+  if (!starred.length) throw new StageFailure('Star at least one hook first.');
+  const { profile } = await tool(ctx, 'copywriter', 'get_business_profile');
+  const offer = c.offers.find((o: any) => o.approved);
+  const angles = c.angles.filter((a: any) => a.approved);
+
+  if (!c.copy_and_briefs) {
+    await generateAndSave(ctx, {
+      task: 'copy', promptVersion: P.VERSIONS.copy, system: P.copywriterSystem(),
+      user: [P.COPY_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles),
+        P.section('STARRED HOOKS', starred.map((h: any) => ({ hook_id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style })))].join('\n\n'),
+      schema: z.object({ ads: z.array(AdOut).length(starred.length * PLATFORMS.length) }),
+      maxTokens: 64000,
+    }, (out) => tool(ctx, 'copywriter', 'save_copy_and_briefs', {
+      campaign_id: ctx.campaignId,
+      ads: out.ads.map((a) => ({ ...a, headline: a.headline.slice(0, 200), call_to_action: a.call_to_action.slice(0, 80) })),
+    }));
+    c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+  }
+
+  if (!c.tracking_plan) {
+    const margin = await tool(ctx, 'strategist', 'get_margin_check');
+    await generateAndSave(ctx, {
+      task: 'tracking_plan', promptVersion: P.VERSIONS.tracking_plan, system: P.trackingSystem(),
+      user: [P.TRACKING_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('APPROVED OFFER', offer),
+        P.section('ADS', c.copy_and_briefs.ads.map((a: any) => ({ hook_id: a.hook_id, platform: a.platform, call_to_action: a.call_to_action })))].join('\n\n'),
+      schema: TrackingOut,
+    }, ({ link_tags, ...plan }) => tool(ctx, 'copywriter', 'save_tracking_plan', { campaign_id: ctx.campaignId, plan: link_tags ? { ...plan, link_tags } : plan }));
+  }
+}
+
+export const STAGES = { offers: runOffers, angles: runAngles, hooks: runHooks, copy: runCopy } as const;
+export type StageName = keyof typeof STAGES;

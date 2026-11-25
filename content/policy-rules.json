@@ -1,0 +1,61 @@
+{
+  "note": "STARTER DRAFT. These are common reasons Meta rejects ads, written as patterns the server can check. They are not Meta's policy text. Replace and extend from Meta's Advertising Standards and from your own rejected ads. Edit this one file: check_ad_policy and the Policy rules resource both read it.",
+  "rules": [
+    {
+      "id": "guaranteed_results",
+      "pattern": "\\b(guarantee[ds]?|100\\s?%|sure[- ]?(banker|win)|no risk|risk[- ]free|never fails?)\\b",
+      "reason": "Promises a guaranteed outcome. Meta rejects claims of results that cannot be guaranteed.",
+      "example": "Guaranteed to clear your skin in 7 days",
+      "suggestion": "Say what the product does and show proof (a review, a number of customers) without promising a result."
+    },
+    {
+      "id": "personal_attributes",
+      "pattern": "\\b(are you|you are|you're|is your|do you have|tired of (your|being))\\s+(\\w+\\s){0,3}(fat|overweight|broke|poor|in debt|single|lonely|depressed|diabetic|sick|bald|ugly|pregnant|acne|belly)\\b",
+      "reason": "Speaks to the viewer as if the ad knows a personal attribute (health, money, body, relationship). Meta rejects ads that assert or imply personal attributes.",
+      "example": "Are you broke and tired of it?",
+      "suggestion": "Describe the product or the customer in the third person: 'Our customers save up to…' not 'Are you broke?'"
+    },
+    {
+      "id": "health_cure",
+      "pattern": "\\b(cures?|heals?|treats?|reverses?|permanent(ly)? (cure|solution|remove[sd]?))\\b.{0,40}\\b(diabetes|cancer|hiv|ulcer|hypertension|infertility|arthritis|staph|infection|fibroid|hepatitis|blood pressure)\\b",
+      "reason": "Claims to cure or treat a medical condition. Meta rejects unproven health claims.",
+      "example": "This tea cures diabetes permanently",
+      "suggestion": "Remove the medical claim. Describe ingredients and how customers use it."
+    },
+    {
+      "id": "before_after",
+      "pattern": "\\b(before (and|&|\\/) after|lose \\d+\\s?(kg|kilos?|lbs?|pounds?|sizes?) in \\d+)\\b",
+      "reason": "Before-and-after framing or a specific weight-loss promise. Meta rejects these for health and body products.",
+      "example": "Lose 10kg in 2 weeks — see the before and after",
+      "suggestion": "Show the product in use and the routine, not a body transformation or a number."
+    },
+    {
+      "id": "income_claims",
+      "pattern": "\\b(get rich|make (₦|n|ngn|\\$)?\\s?[\\d,.]+\\s?(k|m|million|thousand)?\\s?(naira)?\\s?(daily|a day|per day|weekly|a week|every week|monthly|a month|from home)|double your (money|income|investment)|passive income guaranteed|earn while you sleep)\\b",
+      "reason": "Promises specific or easy earnings. Meta rejects get-rich-quick and misleading income claims.",
+      "example": "Make ₦500k weekly from home",
+      "suggestion": "Describe the skill or service being sold and avoid stating what the buyer will earn."
+    },
+    {
+      "id": "meta_endorsement",
+      "pattern": "\\b(facebook|instagram|meta|whatsapp)[- ]?(approved|certified|verified|endorsed|recommended|official partner)\\b",
+      "reason": "Implies Meta endorses the business. Meta rejects ads that suggest a partnership or endorsement.",
+      "example": "Instagram-approved vendor",
+      "suggestion": "Remove the endorsement wording."
+    },
+    {
+      "id": "sensational_urgency",
+      "pattern": "(!{3,}|\\b(shocking|you won'?t believe|doctors hate|secret they don'?t want)\\b)",
+      "reason": "Sensational or clickbait wording. Meta limits or rejects low-quality, exaggerated ads.",
+      "example": "SHOCKING!!! Doctors hate this secret",
+      "suggestion": "State the benefit plainly. One exclamation mark at most."
+    },
+    {
+      "id": "restricted_products",
+      "pattern": "\\b(betting tips?|sure odds|fixed match(es)?|loan without (bvn|collateral)|crypto (signals?|doubling)|forex signals?|aphrodisiac|manpower|weight[- ]loss (pills?|tea)|slimming (pills?|tea))\\b",
+      "reason": "Mentions a product category Meta restricts or bans (gambling, some financial products, adult health, weight-loss supplements). These need prior authorisation or cannot run.",
+      "example": "Sure odds betting tips every day",
+      "suggestion": "Check whether this business category is allowed to advertise on Meta at all before writing more."
+    }
+  ]
+}

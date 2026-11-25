@@ -1,0 +1,121 @@
+/** Build steps 1–3: login, ledger and billing, AI gateway. */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
+import { AuthError, deleteAccount, requestCode, sessionFor, verifyCode } from '../src/core/auth.ts';
+import { handleWebhook, startCheckout, verifySignature } from '../src/core/billing.ts';
+import { CapReached, createGateway } from '../src/core/ai/gateway.ts';
+import { post, trialBalance } from '../src/core/ledger.ts';
+import { usageFor } from '../src/core/usage.ts';
+import { checkScope } from '../src/core/pipeline/stages.ts';
+import { z } from 'zod';
+import { fakeProvider, setup } from './helpers.ts';
+
+const p = await setup();
+const { db } = p;
+
+test('login by one-time code creates the user and one business; delete my data removes them', async () => {
+  let sent = '';
+  await requestCode(db, 'Owner@Example.com ', async (_to, code) => { sent = code; });
+  await assert.rejects(verifyCode(db, 'owner@example.com', sent === '000000' ? '111111' : '000000'), AuthError);
+  const { token, userId, clientId } = await verifyCode(db, 'owner@example.com', sent);
+  await assert.rejects(verifyCode(db, 'owner@example.com', sent), /expired/, 'a code works once');
+  const session = await sessionFor(db, token);
+  assert.equal(session!.clientId, clientId);
+
+  // Logging in again reaches the same business.
+  await requestCode(db, 'owner@example.com', async (_to, code) => { sent = code; });
+  assert.equal((await verifyCode(db, 'owner@example.com', sent)).clientId, clientId);
+
+  await deleteAccount(db, userId);
+  assert.equal(await sessionFor(db, token), null);
+  assert.equal(await db.one('SELECT 1 FROM businesses WHERE id = ?', [clientId]), undefined);
+});
+
+test('the ledger refuses unbalanced or repeated transactions and cannot be edited', async () => {
+  const entries = [
+    { account: 'a', direction: 'debit' as const, amount: 100, currency: 'NGN_KOBO' as const },
+    { account: 'b', direction: 'credit' as const, amount: 100, currency: 'NGN_KOBO' as const },
+  ];
+  assert.equal(await db.tx((q) => post(q, { kind: 'ai_cost', clientId: 'demo', reference: 'test:1', entries })), true);
+  assert.equal(await db.tx((q) => post(q, { kind: 'ai_cost', clientId: 'demo', reference: 'test:1', entries })), false);
+  await assert.rejects(db.tx((q) => post(q, { kind: 'ai_cost', clientId: 'demo', reference: 'test:2', entries: [entries[0], { ...entries[1], amount: 99 }] })), /does not balance/);
+  // Even bypassing post(), the database itself refuses an unbalanced transaction at commit.
+  await assert.rejects(db.tx(async (q) => {
+    const t = await q.one("INSERT INTO ledger_transactions (kind, client_id, reference) VALUES ('ai_cost', 'demo', 'test:3') RETURNING id");
+    await q.run("INSERT INTO ledger_entries (transaction_id, account, direction, amount, currency) VALUES (?, 'a', 'debit', 5, 'NGN_KOBO')", [t!.id]);
+  }), /does not balance/);
+  await assert.rejects(db.run('UPDATE ledger_entries SET amount = 1'), /append-only/);
+  await assert.rejects(db.run('DELETE FROM ledger_transactions'), /append-only/);
+});
+
+test('a test payment activates a plan; the same webhook twice changes nothing; debits equal credits', async () => {
+  process.env.PAYSTACK_SECRET_KEY = 'sk_test_fake';
+  let sentBody: any;
+  const fakeFetch = (async (_url: string, init: any) => {
+    sentBody = JSON.parse(init.body);
+    return new Response(JSON.stringify({ status: true, data: { authorization_url: 'https://checkout.paystack.com/x' } }), { status: 200 });
+  }) as typeof fetch;
+  const { url, reference } = await startCheckout(db, { clientId: 'rival', email: 'r@example.test', planCode: 'starter', callbackUrl: 'http://localhost/back', fetchImpl: fakeFetch });
+  assert.equal(url, 'https://checkout.paystack.com/x');
+  assert.deepEqual([sentBody.amount, sentBody.currency, sentBody.reference], [1500000, 'NGN', reference]);
+  assert.equal((await usageFor(db, 'rival')).active, false);
+
+  const event = { event: 'charge.success', data: { reference, amount: 1500000, currency: 'NGN', customer: { customer_code: 'CUS_rival' } } };
+  const raw = JSON.stringify(event);
+  assert.ok(verifySignature(raw, createHmac('sha512', 'sk_test_fake').update(raw).digest('hex')));
+  assert.ok(!verifySignature(raw, 'forged'));
+
+  assert.equal(await handleWebhook(db, event), 'activated');
+  assert.equal(await handleWebhook(db, event), 'already_processed');
+  const [a, b] = await Promise.all([handleWebhook(db, event), handleWebhook(db, event)]);
+  assert.deepEqual([a, b], ['already_processed', 'already_processed']);
+  const usage = await usageFor(db, 'rival');
+  assert.equal(usage.active, true);
+  const credited = await db.one("SELECT COUNT(*)::int AS n FROM ledger_transactions WHERE client_id = 'rival' AND kind = 'subscription_payment'");
+  assert.equal(credited!.n, 1);
+
+  // A payment of the wrong amount never activates anything.
+  assert.equal(await handleWebhook(db, { event: 'charge.success', data: { reference: 'unknown_ref', amount: 1, customer: { customer_code: 'nobody' } } }), 'ignored');
+  for (const currency of ['NGN_KOBO', 'USD_MICRO']) {
+    const total = (await trialBalance(db)).filter((r) => r.currency === currency).reduce((s, r) => s + r.balance, 0);
+    assert.equal(total, 0, `${currency} debits equal credits`);
+  }
+});
+
+test('the AI gateway logs each request with its cost, charges the ledger, and refuses over the cap', async () => {
+  const fake = fakeProvider();
+  const gateway = createGateway(db, [fake]);
+  const out = await gateway.generate({ clientId: 'demo', task: 'smoke_test', promptVersion: 'smoke.v1', system: 's', user: 'u', schema: z.object({}) });
+  assert.deepEqual(out, {});
+  const row = await db.one("SELECT model, cost_usd_micro, status, prompt_version FROM ai_requests WHERE client_id = 'demo' ORDER BY id DESC LIMIT 1");
+  // Haiku 5.5: 1000 × $0.10/M + 500 × $0.50/M = $0.00035 = 350 micro-dollars.
+  assert.deepEqual([row!.model, row!.cost_usd_micro, row!.status, row!.prompt_version], ['claude-haiku-5-5', 350, 'ok', 'smoke.v1']);
+  assert.equal((await usageFor(db, 'demo')).ai_used_usd_micro >= 350, true);
+
+  await db.run("UPDATE plans SET ai_cap_usd_micro = 1 WHERE code = 'starter'");
+  await assert.rejects(gateway.generate({ clientId: 'demo', task: 'smoke_test', promptVersion: 'smoke.v1', system: 's', user: 'u', schema: z.object({}) }), CapReached);
+  assert.equal((await db.one("SELECT status FROM ai_requests ORDER BY id DESC LIMIT 1"))!.status, 'refused_cap');
+  await db.run("UPDATE plans SET ai_cap_usd_micro = 5000000 WHERE code = 'starter'");
+});
+
+test('the gateway fails over to the backup provider during an outage, not on a bad answer', async () => {
+  const down = fakeProvider({ fail: () => Object.assign(new Error('overloaded'), { status: 529 }) });
+  const backup = fakeProvider();
+  const out = await createGateway(db, [down, backup]).generate({ clientId: 'demo', task: 'smoke_test', promptVersion: 'v', system: 's', user: 'u', schema: z.object({}) });
+  assert.deepEqual(out, {});
+  assert.equal(backup.calls.length, 1);
+
+  const broken = fakeProvider({ fail: () => Object.assign(new Error('bad request'), { status: 400 }) });
+  const unused = fakeProvider();
+  await assert.rejects(createGateway(db, [broken, unused]).generate({ clientId: 'demo', task: 'smoke_test', promptVersion: 'v', system: 's', user: 'u', schema: z.object({}) }), /bad request/);
+  assert.equal(unused.calls.length, 0);
+});
+
+test('the scope guard runs through the gateway on the cheap model', async () => {
+  const fake = fakeProvider();
+  const gateway = createGateway(db, [fake]);
+  assert.equal((await checkScope(gateway, 'demo', 'Write my school assignment')).in_scope, false);
+  assert.equal((await checkScope(gateway, 'demo', 'Write an ad for my shoe shop')).in_scope, true);
+  assert.equal(fake.calls[0].model, 'claude-haiku-5-5');
+});
