@@ -1,6 +1,7 @@
 /** Login by one-time code. No passwords. Signing up creates the user and their one business. */
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Db } from './db.ts';
+import { EmailError, loginCodeEmail, sendEmail } from './email.ts';
 
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
@@ -20,19 +21,27 @@ export function normaliseIdentifier(raw: string): string {
 
 export type SendCode = (identifier: string, code: string) => Promise<void>;
 
-/** Until an email provider is chosen, the code is printed on the server. Never do this in production. */
-export const consoleSender: SendCode = async (identifier, code) => {
-  if (process.env.NODE_ENV === 'production') throw new Error('No login-code sender is configured for production.');
-  console.log(`\n  Login code for ${identifier}: ${code}\n`);
+/** Emails the code through the provider in settings (see src/core/email.ts); prints it on a developer's machine. */
+export const emailSender = (db: Db): SendCode => async (identifier, code) => {
+  await sendEmail(db, loginCodeEmail(identifier, code, CODE_MINUTES), { kind: 'login_code' });
 };
 
-export async function requestCode(db: Db, rawIdentifier: string, send: SendCode = consoleSender): Promise<void> {
+export async function requestCode(db: Db, rawIdentifier: string, send: SendCode = emailSender(db)): Promise<void> {
   const identifier = normaliseIdentifier(rawIdentifier);
   const recent = await db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM login_codes WHERE identifier = ? AND created_at > now() - interval '1 hour'", [identifier]);
   if (recent!.n >= CODES_PER_HOUR) throw new AuthError('Too many codes requested. Try again in an hour.');
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
   await db.run(`INSERT INTO login_codes (identifier, code_hash, expires_at) VALUES (?, ?, now() + make_interval(mins => ${CODE_MINUTES}))`, [identifier, sha(`${identifier}:${code}`)]);
-  await send(identifier, code);
+  try {
+    await send(identifier, code);
+  } catch (err) {
+    // The code was never delivered: retire it, so it does not count against the hourly limit, and say so plainly.
+    await db.run('DELETE FROM login_codes WHERE identifier = ? AND code_hash = ?', [identifier, sha(`${identifier}:${code}`)]);
+    console.error(`Login code email to ${identifier.replace(/^(.).*@/, '$1…@')} failed: ${err instanceof Error ? err.message : String(err)}`);
+    throw new AuthError(err instanceof EmailError && /not set up/.test(err.message)
+      ? 'Sign-in by email is not available yet. Please try again later.'
+      : 'We could not send your code just now. Please try again in a minute.');
+  }
 }
 
 /** Checks a code. On success returns a session token (store it in an http-only cookie) and creates the account on first login. */
@@ -87,4 +96,12 @@ export async function sessionFor(db: Db, token: string | undefined): Promise<Ses
 export const logout = (db: Db, token: string) => db.run('DELETE FROM sessions WHERE token_hash = ?', [sha(token)]);
 
 /** "Delete my data": removes the user and everything hanging off their business. Ledger rows stay, as the law and the books require. */
-export const deleteAccount = (db: Db, userId: string) => db.run('DELETE FROM users WHERE id = ?', [userId]);
+/** Deletes the user (businesses, campaigns and plan reminders go with it) and every login email sent to their address. */
+export const deleteAccount = (db: Db, userId: string) => db.tx(async (q) => {
+  const user = await q.one<{ email: string | null }>('SELECT email FROM users WHERE id = ?', [userId]);
+  if (user?.email) {
+    await q.run('DELETE FROM email_log WHERE to_address = ?', [user.email]);
+    await q.run('DELETE FROM login_codes WHERE identifier = ?', [user.email]);
+  }
+  await q.run('DELETE FROM users WHERE id = ?', [userId]);
+});

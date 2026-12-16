@@ -46,14 +46,17 @@ export interface SimilarityResult {
 }
 
 /**
- * Compares a draft hook to the swipe file and to every other client's hooks.
+ * Compares a draft hook to the swipe file, the ad library and every other client's hooks.
  * Returns only a score and the kind of source — never the other text, which
  * would leak outside ads to the Copywriter or one client's hooks to another.
  */
 export async function checkSimilarity(q: Q, clientId: string, text: string): Promise<SimilarityResult> {
   let score = 0;
   let source: SimilarityResult['closest_source'] = null;
-  const swipe = await q.all('SELECT text FROM swipe_ads') as { text: string }[];
+  // Other advertisers' words: the swipe file, plus the hooks and headlines of ads saved in the ad library.
+  const swipe = await q.all(`SELECT text FROM swipe_ads
+    UNION ALL SELECT analysis->>'hook' FROM library_ads WHERE analysis->>'hook' IS NOT NULL
+    UNION ALL SELECT headline FROM library_ads WHERE headline IS NOT NULL`) as { text: string }[];
   for (const row of swipe) {
     const s = similarity(text, row.text);
     if (s > score) [score, source] = [s, 'swipe_ad'];

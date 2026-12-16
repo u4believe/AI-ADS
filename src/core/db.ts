@@ -21,8 +21,9 @@ const numbered = (sql: string) => {
   return sql.replace(/\?/g, () => `$${++i}`);
 };
 // node-postgres would turn a JS array into a Postgres array; our array and object parameters are always JSON.
+// Dates and binary data (Buffers, for bytea columns) go through as they are.
 const encode = (params: unknown[] = []) =>
-  params.map((p) => (p !== null && typeof p === 'object' && !(p instanceof Date) ? JSON.stringify(p) : p));
+  params.map((p) => (p !== null && typeof p === 'object' && !(p instanceof Date) && !Buffer.isBuffer(p) ? JSON.stringify(p) : p));
 
 function wrap(runner: { query: (sql: string, params?: unknown[]) => Promise<pg.QueryResult> }): Q {
   return {
@@ -74,11 +75,15 @@ export async function migrate(db: Db): Promise<string[]> {
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
     if (done.has(file)) continue;
     const sql = readFileSync(join(dir, file), 'utf8');
-    await db.tx(async (q) => {
+    // The web app and the worker both migrate on start: a lock makes the second wait, then see the file is done.
+    const ran = await db.tx(async (q) => {
+      await q.run('SELECT pg_advisory_xact_lock(7104202)');
+      if (await q.one('SELECT 1 FROM schema_migrations WHERE name = ?', [file])) return false;
       await q.exec(sql);
       await q.run('INSERT INTO schema_migrations (name) VALUES (?)', [file]);
+      return true;
     });
-    applied.push(file);
+    if (ran) applied.push(file);
   }
   return applied;
 }

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineTool, Refusal, type ToolContext } from '../gate.ts';
+import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
 import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor } from '../interview.ts';
 
 export async function profileOf(ctx: Pick<ToolContext, 'q' | 'caller'>): Promise<Record<string, string | number>> {
@@ -62,13 +63,27 @@ export const businessTools = [
     group: 'business',
     changes: false,
     description:
-      'Returns the profit on one sale, the most the business can pay in ads to win one customer and still break even, a target that keeps half the margin, and a plain warning when ads are unlikely to pay. Use it before proposing offers, so no offer costs more per customer than the business earns. Needs price_ngn and cost_ngn answered first.',
+      'Returns the profit on one sale, the most the business can pay in ads to win one customer and still break even, a target that keeps half the margin, and a plain warning when ads are unlikely to pay. When enough real campaigns have been imported for this type of business, also returns what they actually paid per result (similar_businesses_paid). Use it before proposing offers, so no offer costs more per customer than the business earns. Needs price_ngn and cost_ngn answered first.',
     input: z.object({}),
     async run(ctx) {
       const p = await profileOf(ctx);
       const missing = ['price_ngn', 'cost_ngn'].filter((k) => typeof p[k] !== 'number');
       if (missing.length) throw new Refusal(`Cannot check margin yet. The interview is missing: ${missing.join(', ')}. Save those answers first.`);
-      return marginCheck(p.price_ngn as number, p.cost_ngn as number);
+      const m = marginCheck(p.price_ngn as number, p.cost_ngn as number);
+      const b = await benchmarkForBusiness(ctx.q, p.business_type as string | undefined, p.converts_where as string | undefined);
+      if (!b?.costPerResult) return { ...m, similar_businesses_paid: null };
+      return {
+        ...m,
+        // Real results from ads run for businesses of the same type (imported from Ads Manager). Not this business's own.
+        similar_businesses_paid: {
+          per: b.kindLabel,
+          typical_ngn: Math.round(b.costPerResult.median),
+          range_ngn: [Math.round(b.costPerResult.low), Math.round(b.costPerResult.high)],
+          campaigns: b.campaignsWithResults,
+          period: `${b.from} to ${b.to}`,
+          above_what_this_business_can_pay: b.costPerResult.median > m.max_cost_per_customer_ngn,
+        },
+      };
     },
   }),
 ];

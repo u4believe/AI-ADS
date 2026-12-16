@@ -12,7 +12,7 @@ export const patternTools = [
     group: 'patterns',
     changes: false,
     description:
-      'Returns the strongest proven patterns for a business type and pipeline stage, strongest first, as short summaries. Use it before proposing offers or angles or writing hooks, then call get_pattern for the ones worth following. Patterns are structures to follow in original wording — never text to copy. Includes patterns filed under "general" that suit any business.',
+      'Returns what the pattern library has learned for a business type and pipeline stage: the strongest patterns to follow (strongest first, with how many real ads that kept running for 30+ days showed each, and how many were stopped within a week), and separately the patterns to avoid — ones seen mostly in ads that did not last, with the weak spots seen in them. Use it before proposing offers or angles or writing hooks, then call get_pattern for the ones worth following. Patterns are structures to follow in original wording — never text to copy. Includes patterns filed under "general" that suit any business.',
     input: z.object({
       business_type: label.describe('The business_type from the business profile.'),
       stage: z.enum(PATTERN_STAGES).describe('What you are about to produce.'),
@@ -20,10 +20,28 @@ export const patternTools = [
       limit: z.number().int().min(1).max(10).default(5),
     }),
     async run(ctx, { business_type, stage, language_style, limit }) {
-      const rows = await ctx.q.all('SELECT id, name, business_type, language_style, hook_type, offer_type, proof_type, strength, summary FROM patterns ' +
-        "WHERE business_type IN (?, 'general') AND stage = ? AND (?::text IS NULL OR language_style = ?) " +
-        'ORDER BY strength DESC, (business_type = ?) DESC LIMIT ?::int', [business_type, stage, language_style ?? null, language_style ?? null, business_type, limit]);
-      return { patterns: rows };
+      const cols = 'id, name, business_type, language_style, hook_type, offer_type, proof_type, strength, summary, winners AS proven_in_long_running_ads, losers AS seen_in_ads_stopped_early';
+      const where = "business_type IN (?, 'general') AND stage = ? AND (?::text IS NULL OR language_style = ?)";
+      const args = [business_type, stage, language_style ?? null, language_style ?? null];
+      const patterns = await ctx.q.all(`SELECT ${cols} FROM patterns WHERE ${where} AND losers <= winners
+        ORDER BY strength DESC, winners DESC, (business_type = ?) DESC LIMIT ?::int`, [...args, business_type, limit]);
+      const avoid = await ctx.q.all(`SELECT id, name, summary, losers AS seen_in_ads_stopped_early, winners AS proven_in_long_running_ads, why_it_fails
+        FROM patterns WHERE ${where} AND losers > winners ORDER BY losers DESC, (business_type = ?) DESC LIMIT 3`, [...args, business_type]);
+      return { patterns, avoid };
+    },
+  }),
+
+  defineTool({
+    name: 'get_policy_lessons',
+    group: 'patterns',
+    changes: false,
+    description:
+      'Returns the most common reasons real ads were removed by the ad platforms (from Google\'s Ads Transparency data), most common first. Use it when writing or scoring ads, to stay clear of what gets ads taken down. Empty until the reference data has been imported.',
+    input: z.object({ limit: z.number().int().min(1).max(30).default(12) }),
+    async run(ctx, { limit }) {
+      const row = await ctx.q.one<{ data: { category: string; reason: string; ads: number }[]; fetched: string }>(
+        "SELECT data, to_char(fetched_at, 'YYYY-MM-DD') AS fetched FROM library_stats WHERE source = 'google_bq' AND name = 'removal_reasons'");
+      return { removal_reasons: (row?.data ?? []).slice(0, limit), source: row ? `Google Ads Transparency, fetched ${row.fetched}` : null };
     },
   }),
 

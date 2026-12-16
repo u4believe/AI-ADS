@@ -66,7 +66,7 @@ test('each agent over MCP sees only its short list', async () => {
   const client = await connect('critic');
   try {
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(names, ['check_similarity', 'get_campaign', 'get_saturation', 'save_critic_scores']);
+    assert.deepEqual(names, ['check_similarity', 'get_campaign', 'get_policy_lessons', 'get_saturation', 'save_critic_scores', 'search_patterns']);
   } finally {
     await client.close();
   }

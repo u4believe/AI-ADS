@@ -16,10 +16,15 @@ export interface Question {
 }
 
 /**
- * The business types served first. Open question 2 in the specification; these three match the
- * starter business-type profiles and can be changed here alone.
+ * The business types served. The first four are the ones the ads creator's real campaigns run for (gadgets,
+ * digital products, real estate, services); the next three were the specification's first guesses. The values
+ * match the business-type profiles, the imported results' key sheet and the benchmarks; labels can change freely.
  */
 export const BUSINESS_TYPES = [
+  { value: 'gadgets_electronics', label: 'Gadgets, electronics or home appliances' },
+  { value: 'digital_products', label: 'Digital products: courses, e-books, coaching or classes' },
+  { value: 'real_estate', label: 'Real estate: land, houses or rentals' },
+  { value: 'services', label: 'A service: repairs, cleaning, logistics, consulting…' },
   { value: 'fashion_retail', label: 'Fashion, bags, shoes or accessories' },
   { value: 'food_delivery', label: 'Food, drinks or catering' },
   { value: 'skincare', label: 'Skincare, hair or beauty products' },
@@ -32,6 +37,7 @@ export const CONVERTS_WHERE = [
   { value: 'website', label: 'They buy on my website' },
   { value: 'phone_call', label: 'They call me' },
   { value: 'walk_in', label: 'They come to my shop' },
+  { value: 'lead_form', label: 'They fill a form in the ad, then I call them' },
 ];
 
 export const QUESTIONS: Question[] = [
@@ -50,7 +56,11 @@ export const QUESTIONS: Question[] = [
   { key: 'sizes_and_returns', ask: 'What sizes or options do you offer, and what happens if it does not fit?', kind: 'long_text', required: false, onlyFor: ['fashion_retail'] },
   { key: 'delivery_area_and_time', ask: 'Which areas do you deliver to, and how fast?', kind: 'long_text', required: true, onlyFor: ['food_delivery'] },
   { key: 'what_customers_notice', ask: 'What do customers say they notice after using it?', hint: 'In their words. We will not turn this into a medical claim.', kind: 'long_text', required: false, onlyFor: ['skincare'] },
-  { key: 'what_makes_different', ask: 'Why do customers choose you over others?', kind: 'long_text', required: true, onlyFor: ['other'] },
+  { key: 'what_makes_different', ask: 'Why do customers choose you over others?', kind: 'long_text', required: true, onlyFor: ['other', 'services'] },
+  { key: 'originality_and_warranty', ask: 'How do buyers know it is original, and what happens if it develops a fault?', hint: 'Warranty, guarantee, test before payment, receipts. Only what is true.', kind: 'long_text', required: true, onlyFor: ['gadgets_electronics'] },
+  { key: 'what_buyer_gets_and_result', ask: 'What exactly does the buyer get after paying, and what will it help them do?', hint: 'A PDF, a video course, a WhatsApp class, a call. And the result in plain words — no income or health promises we cannot show.', kind: 'long_text', required: true, onlyFor: ['digital_products'] },
+  { key: 'property_and_documents', ask: 'Where exactly is the property, what title documents does it have, and what are the payment terms?', hint: 'For example: Ibeju-Lekki, C of O, 30% deposit then 12 months. Inspections: how and when.', kind: 'long_text', required: true, onlyFor: ['real_estate'] },
+  { key: 'service_area_and_booking', ask: 'Where do you offer the service, and how does someone book you?', hint: 'Areas you cover, how fast you can come, and what happens after they book.', kind: 'long_text', required: true, onlyFor: ['services'] },
 ];
 
 export const QUESTION_KEYS = QUESTIONS.map((q) => q.key) as [string, ...string[]];

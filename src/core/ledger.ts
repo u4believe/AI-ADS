@@ -10,6 +10,11 @@ export const ACCOUNTS = {
   subscriptionRevenue: 'revenue:subscriptions',
   aiExpense: 'expense:ai',
   aiPayable: 'payable:ai_providers',
+  // Direct publisher bookings: money Craft holds for an owner until delivery is measured.
+  escrowCash: 'cash:escrow',
+  escrowHeld: 'liability:escrow_held',
+  publisherPayable: 'payable:publishers',
+  refundsPayable: 'payable:refunds',
 } as const;
 
 export interface Entry {
@@ -24,7 +29,7 @@ export interface Entry {
  * posting the same reference again does nothing and returns false.
  * Call it inside the same database transaction as the thing it records.
  */
-export async function post(q: Q, tx: { kind: 'subscription_payment' | 'ai_cost'; clientId: string; reference: string; memo?: string; entries: Entry[] }): Promise<boolean> {
+export async function post(q: Q, tx: { kind: 'subscription_payment' | 'ai_cost' | 'escrow_funded' | 'escrow_released' | 'escrow_refunded'; clientId: string; reference: string; memo?: string; entries: Entry[] }): Promise<boolean> {
   const totals = new Map<string, number>();
   for (const e of tx.entries) {
     if (!Number.isSafeInteger(e.amount) || e.amount <= 0) throw new Error(`Ledger amounts must be positive whole numbers, got ${e.amount}`);

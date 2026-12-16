@@ -12,14 +12,17 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "worker": "node --disable-warning=ExperimentalWarning src/worker.ts",
+    "worker": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/worker.ts",
     "platform": "node --disable-warning=ExperimentalWarning src/mcp/bin/platform-stdio.ts",
     "owner": "node --disable-warning=ExperimentalWarning src/mcp/bin/owner.ts",
     "seed": "node --disable-warning=ExperimentalWarning src/mcp/bin/owner.ts seed",
     "docs": "node --disable-warning=ExperimentalWarning src/mcp/bin/tool-list.ts",
-    "testset": "node --disable-warning=ExperimentalWarning src/testset/run.ts",
+    "testset": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/testset/run.ts",
     "test": "node --disable-warning=ExperimentalWarning --test --test-concurrency=1 \"test/*.test.ts\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "import-ads": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/import-ads.ts",
+    "library": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/library.ts",
+    "meta": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/meta.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.9.0",

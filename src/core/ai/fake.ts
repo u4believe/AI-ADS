@@ -28,15 +28,29 @@ const ids = (text: string, prefix: string, sectionTitle: string) => {
 };
 
 /** A model stand-in that answers every pipeline task with schema-valid output. Records what it was asked. */
-export function fakeProvider(opts: { inScope?: boolean; fail?: () => unknown } = {}): Provider & { calls: ProviderRequest[] } {
+export function fakeProvider(opts: {
+  inScope?: boolean;
+  fail?: () => unknown;
+  /** Which model ids it answers for; all of them by default. */
+  serves?: (model: string) => boolean;
+  /** Answer this request with output that fails the schema. */
+  badOutput?: (req: ProviderRequest) => boolean;
+  /** Answer with this output instead, when it returns something. */
+  output?: (req: ProviderRequest) => unknown;
+  name?: string;
+} = {}): Provider & { calls: ProviderRequest[] } {
   let hookSeed = 0;
   const calls: ProviderRequest[] = [];
   return {
-    name: 'fake',
+    name: opts.name ?? 'fake',
     calls,
+    serves: opts.serves ?? (() => true),
     async complete(req) {
       calls.push(req);
       if (opts.fail) throw opts.fail();
+      const custom = opts.output?.(req);
+      if (custom !== undefined) return { provider: 'fake', model: req.model, output: custom, usage: { input: 1000, output: 500, cacheWrite: 0, cacheRead: 0 } };
+      if (opts.badOutput?.(req)) return { provider: 'fake', model: req.model, output: { nonsense: true }, usage: { input: 1000, output: 500, cacheWrite: 0, cacheRead: 0 } };
       let output: unknown;
       switch (req.task) {
         case 'scope_guard':
@@ -57,6 +71,21 @@ export function fakeProvider(opts: { inScope?: boolean; fail?: () => unknown } =
         case 'critic':
           output = { scores: ids(req.user, 'hk', 'HOOKS').map((hook_id, i) => ({ hook_id, score: (i * 37) % 11, cliche: 5, distinctness: 5, language_style: 5, three_second_fit: 5, reason: 'Clear and specific.' })) };
           break;
+        case 'ad_breakdown': {
+          const hook = /## AD TEXT\n(?:Headline: [^\n]*\n)?([^\n]+)/.exec(req.user)?.[1]?.slice(0, 120) ?? 'Stand-in hook';
+          output = {
+            hook, hook_type: 'question', language_style: /\b(abeg|wey|dey|na|don|una|oya)\b/i.test(req.user) ? 'pidgin' : 'english',
+            offer: null, offer_type: 'none', angle: 'Stand-in angle', proof: null, call_to_action: 'Send message', conversion_route: 'whatsapp',
+            structure: ['Opens on a question', 'Shows the product', 'Asks for a message'], why_it_might_work: 'Stand-in reasoning.', weaknesses: 'Stand-in weaknesses.',
+            business_type_guess: 'gadgets_electronics',
+            patterns: {
+              hook: { name: 'Question that names the frustration', summary: 'Opens on a question about a daily frustration.', template: 'Still [frustration]? [Product] [benefit].', why_it_works: 'Stand-in.' },
+              offer: /\b(free|off|discount|pay on delivery)\b/i.test(req.user) ? { name: 'Risk removed at checkout', summary: 'Removes the payment risk.', template: '[Product], pay when it arrives.', why_it_works: 'Stand-in.' } : null,
+              angle: { name: 'Proof of originality', summary: 'Answers "is it original?".', template: 'Original [product] with [proof of originality].', why_it_works: 'Stand-in.' },
+            },
+          };
+          break;
+        }
         case 'copy':
           output = {
             ads: ids(req.user, 'hk', 'STARRED HOOKS').flatMap((hook_id) => ['facebook', 'instagram', 'tiktok', 'youtube'].map((platform) => ({
