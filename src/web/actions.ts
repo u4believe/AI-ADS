@@ -7,11 +7,12 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AuthError, deleteAccount, logout, requestCode, verifyCode } from '../core/auth.ts';
-import { handleWebhook, startCheckout } from '../core/billing.ts';
+import { handleWebhook, startCheckout, cancelRenewal, PaystackError, renewalFor, resumeRenewal, updateCardLink } from '../core/billing.ts';
 import { choosePath, setCurrency, setPaymentTick, tickStep } from '../core/adaccount.ts';
 import { enqueue } from '../core/pipeline/jobs.ts';
 import type { StageName } from '../core/pipeline/stages.ts';
 import { usageFor } from '../core/usage.ts';
+import { saveWork } from '../core/openweb/store.ts';
 import { asOwner, db, requireAdmin, requireOwner, SESSION_COOKIE } from './server.ts';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
@@ -63,10 +64,23 @@ export async function checkoutAction(form: FormData) {
     if (!plan) back('/plan', 'Unknown plan.');
     const reference = `dev_${Date.now()}`;
     await d.run("INSERT INTO payments (reference, client_id, plan_code, amount_kobo, status) VALUES (?,?,?,?, 'pending')", [reference, s.clientId, planCode, plan!.price_kobo]);
+    await cancelRenewal(d, s.clientId);   // switching plans: the old renewal stops, as on Paystack
     await handleWebhook(d, { event: 'charge.success', data: { reference, amount: plan!.price_kobo, currency: 'NGN', customer: { customer_code: `dev_${s.clientId}` } } });
+    await handleWebhook(d, { event: 'subscription.create', data: { subscription_code: `dev_sub_${reference}`, email_token: 'dev', status: 'active',
+      next_payment_date: new Date(Date.now() + 30 * 86_400_000).toISOString(), customer: { customer_code: `dev_${s.clientId}` } } });
     redirect('/plan/return?reference=' + reference);
   }
   if (!s.email) back('/plan', 'Your account has no email address for the receipt.');
+  // Switching plans: stop the current renewal first, so the owner is never charged for two plans.
+  const current = await renewalFor(await db(), s.clientId);
+  if (current?.renews) {
+    try {
+      await cancelRenewal(await db(), s.clientId);
+    } catch (err) {
+      console.error(err);
+      back('/plan', 'We could not stop your current plan\'s renewal, so we did not start a new one. Please try again in a minute.');
+    }
+  }
   const base = process.env.AIADS_PUBLIC_URL ?? 'http://localhost:3000';
   let url: string;
   try {
@@ -76,6 +90,41 @@ export async function checkoutAction(form: FormData) {
     back('/plan', 'We could not start the payment. Please try again in a minute.');
   }
   redirect(url!);
+}
+
+export async function cancelRenewalAction() {
+  const s = await requireOwner();
+  try {
+    await cancelRenewal(await db(), s.clientId);
+  } catch (err) {
+    console.error(err);
+    back('/plan', err instanceof PaystackError && /not sent/.test(err.message) ? err.message : 'We could not cancel the renewal just now. Nothing has changed; please try again in a minute.');
+  }
+  redirect('/plan?cancelled=1');
+}
+
+export async function resumeRenewalAction() {
+  const s = await requireOwner();
+  let ok = false;
+  try {
+    ok = await resumeRenewal(await db(), s.clientId);
+  } catch (err) {
+    console.error(err);
+  }
+  if (!ok) back('/plan', 'We could not turn renewal back on. If your plan has ended, choose a plan below.');
+  redirect('/plan?resumed=1');
+}
+
+export async function updateCardAction() {
+  const s = await requireOwner();
+  let link: string | null = null;
+  try {
+    link = await updateCardLink(await db(), s.clientId);
+  } catch (err) {
+    console.error(err);
+  }
+  if (!link) back('/plan', 'We could not open the card page just now. Please try again in a minute.');
+  redirect(link!);
 }
 
 // ---- Interview --------------------------------------------------------------
@@ -198,6 +247,13 @@ export async function saveAdAccountIdAction(form: FormData) {
 export async function deleteMyDataAction(form: FormData) {
   const s = await requireOwner();
   if (str(form, 'confirm') !== 'DELETE') back('/settings', 'Type DELETE in capitals to confirm.');
+  // Stop the renewal first: deleting the account must never leave a card being charged.
+  try {
+    await cancelRenewal(await db(), s.clientId);
+  } catch (err) {
+    console.error(err);
+    back('/settings', 'We could not cancel your plan\'s renewal with Paystack, so nothing was deleted. Please try again in a minute.');
+  }
   await deleteAccount(await db(), s.userId);
   (await cookies()).delete(SESSION_COOKIE);
   redirect('/?deleted=1');
@@ -230,4 +286,272 @@ export async function adminStartCampaignAction(form: FormData) {
   await enqueue(d, { clientId, campaignId, stage: 'offers', requestedBy: 'admin' });
   revalidatePath('/admin');
   redirect('/admin?ok=started');
+}
+
+// ---- Ad results (back office) ------------------------------------------------
+
+const AD_RESULTS = '/admin/ad-results';
+
+/** Pulls the ads creator's shared Drive folder and imports everything new in it. */
+export async function adminImportDriveAction(form: FormData) {
+  const s = await requireAdmin();
+  const { importDriveFolder } = await import('../core/adresults/drive.ts');
+  const { ImportError } = await import('../core/adresults/import.ts');
+  const folder = str(form, 'folder') || process.env.AIADS_ADS_DRIVE_FOLDER || '';
+  if (!folder) back(AD_RESULTS, 'Paste the Drive folder link.');
+  let summary = '';
+  try {
+    const r = await importDriveFolder(await db(), folder, { importedBy: s.email ?? s.userId });
+    const fresh = r.imported.filter((i) => !i.alreadyImported);
+    summary = `${fresh.length} new file${fresh.length === 1 ? '' : 's'} imported, ${r.imported.length - fresh.length} already up to date${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}`;
+  } catch (err) {
+    if (err instanceof ImportError) back(AD_RESULTS, err.message);
+    throw err;
+  }
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(summary)}`);
+}
+
+const BUSINESS_TYPE_VALUES = new Set(['gadgets_electronics', 'digital_products', 'real_estate', 'services', 'fashion_retail', 'food_delivery', 'skincare', 'other']);
+
+/** Gives one imported campaign its business type (and client code, price and cost) by hand. */
+export async function adminMapCampaignAction(form: FormData) {
+  await requireAdmin();
+  const { setCampaignMapping } = await import('../core/adresults/import.ts');
+  const businessType = str(form, 'business_type');
+  if (!BUSINESS_TYPE_VALUES.has(businessType)) back(AD_RESULTS, 'Choose a type of business.');
+  const money = (k: string) => (str(form, k) ? Math.round(Number(str(form, k).replace(/[^\d.]/g, ''))) || null : null);
+  await setCampaignMapping(await db(), {
+    account: str(form, 'account'), campaignName: str(form, 'campaign'), businessType,
+    clientCode: str(form, 'client_code').toUpperCase() || null, priceNgn: money('price_ngn'), costNgn: money('cost_ngn'),
+  });
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`${str(form, 'campaign')} saved`)}#unmatched`);
+}
+
+/** Says what a custom conversion counts (an order, a lead…), so its results join the benchmarks. */
+export async function adminNameConversionAction(form: FormData) {
+  await requireAdmin();
+  const { nameConversion } = await import('../core/adresults/import.ts');
+  const kind = str(form, 'kind');
+  if (!['purchase', 'lead', 'message', 'checkout', 'booking', 'other'].includes(kind)) back(AD_RESULTS, 'Choose what the conversion counts.');
+  if (!str(form, 'label')) back(AD_RESULTS, 'Give the conversion a name, e.g. "Partybox order".');
+  await nameConversion(await db(), { account: str(form, 'account'), indicator: str(form, 'indicator'), kind, label: str(form, 'label') });
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`${str(form, 'label')} saved`)}#conversions`);
+}
+
+// ---- Ad library (back office) ------------------------------------------------
+
+const LIBRARY = '/admin/ad-library';
+
+/** Runs (or re-runs) the AI breakdown of one saved ad. */
+export async function adminLibraryAnalyzeAction(form: FormData) {
+  await requireAdmin();
+  const { gatewayFromEnv, AiNotSetUp } = await import('../core/ai/providers.ts');
+  const { CapReached } = await import('../core/ai/gateway.ts');
+  const { analyzeLibraryAd } = await import('../core/library/analyze.ts');
+  const { LibraryError } = await import('../core/library/ads.ts');
+  const d = await db();
+  try {
+    await analyzeLibraryAd(d, await gatewayFromEnv(d), str(form, 'id'));
+  } catch (err) {
+    if (err instanceof AiNotSetUp || err instanceof CapReached || err instanceof LibraryError) back(`${LIBRARY}?view=${str(form, 'view') || 'nigerian'}`, err.message);
+    throw err;
+  }
+  revalidatePath(LIBRARY);
+  redirect(`${LIBRARY}?view=${str(form, 'view') || 'nigerian'}&ok=${encodeURIComponent('Broken down')}#${str(form, 'id')}`);
+}
+
+/** Records that someone checked the ad today: still running, or stopped. */
+export async function adminLibraryRunningAction(form: FormData) {
+  await requireAdmin();
+  const { markStillRunning } = await import('../core/library/ads.ts');
+  await markStillRunning(await db(), str(form, 'id'), str(form, 'running') === 'yes');
+  revalidatePath(LIBRARY);
+  redirect(`${LIBRARY}?view=${str(form, 'view') || 'nigerian'}#${str(form, 'id')}`);
+}
+
+// ---- Connected Meta ad accounts (back office) --------------------------------
+
+/** Finds the ad accounts the Marketing API token can read. */
+export async function adminMetaDiscoverAction() {
+  await requireAdmin();
+  const { discoverAccounts, metaClient, MetaApiError } = await import('../core/meta/marketing.ts');
+  let n = 0;
+  try {
+    n = (await discoverAccounts(await db(), metaClient())).length;
+  } catch (err) {
+    if (err instanceof MetaApiError) back(AD_RESULTS, err.message);
+    throw err;
+  }
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`${n} ad account${n === 1 ? '' : 's'} found`)}#meta`);
+}
+
+/** Names an account's results (to match its Drive imports) and switches its daily sync on or off. */
+export async function adminMetaLabelAction(form: FormData) {
+  await requireAdmin();
+  const { labelAccount } = await import('../core/meta/marketing.ts');
+  if (!str(form, 'label')) back(AD_RESULTS, 'Give the account a name.');
+  await labelAccount(await db(), str(form, 'id'), str(form, 'label'), str(form, 'enabled') === 'on');
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent('Account saved')}#meta`);
+}
+
+/** Pulls every connected account now, instead of waiting for the worker's daily run. */
+export async function adminMetaSyncAction() {
+  await requireAdmin();
+  const { metaClient, syncAll, MetaApiError } = await import('../core/meta/marketing.ts');
+  let summary = '';
+  try {
+    const r = await syncAll(await db(), metaClient());
+    summary = [...r.done.map((d) => `${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`), ...r.failed.map((f) => `${f.account} failed: ${f.error}`)].join(' · ') || 'No accounts switched on';
+  } catch (err) {
+    if (err instanceof MetaApiError) back(AD_RESULTS, err.message);
+    throw err;
+  }
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(summary)}#meta`);
+}
+
+// ---- Websites (buying ads on open websites) ----------------------------------
+
+const WEBSITES = '/websites';
+
+/** Checks a website the owner pasted, and shows the saved report. */
+export async function websiteReportAction(form: FormData) {
+  const s = await requireOwner();
+  const visits = Number(str(form, 'claimed_monthly_visits').replace(/[^\d]/g, ''));
+  const out = await asOwner(s, 'site_full_report', { site: str(form, 'site'), ...(visits > 0 ? { claimed_monthly_visits: visits } : {}) });
+  if (!out.ok) back(WEBSITES, out.message);
+  redirect(`${WEBSITES}?report=${(out as { result: { report_id: number } }).result.report_id}`);
+}
+
+/** Records what the owner found out about a site, then re-checks the site so the report reflects it. */
+export async function websiteChecksAction(form: FormData) {
+  const s = await requireOwner();
+  const site = str(form, 'site');
+  const yesNo = (k: string) => (str(form, k) === 'yes' ? true : str(form, k) === 'no' ? false : undefined);
+  const n = (k: string) => (str(form, k) ? Number(str(form, k).replace(/[^\d]/g, '')) : undefined);
+  const input = Object.fromEntries(Object.entries({
+    site, claimed_monthly_visits: n('claimed_monthly_visits'), observed_monthly_visits: n('observed_monthly_visits'),
+    analytics_access: str(form, 'analytics_access') || undefined, cac_verified: yesNo('cac_verified'), account_name_matches: yesNo('account_name_matches'),
+    rc_number: str(form, 'rc_number') || undefined, accepts_third_party_ad_tag: yesNo('accepts_third_party_ad_tag'), makegood_clause_agreed: yesNo('makegood_clause_agreed'),
+    live_placement_sighted_on: str(form, 'live_placement_sighted_on') || undefined, note: str(form, 'note') || undefined,
+  }).filter(([, v]) => v !== undefined));
+  const saved = await asOwner(s, 'site_record_manual_checks', input);
+  if (!saved.ok) back(WEBSITES, saved.message);
+  const out = await asOwner(s, 'site_full_report', { site });
+  if (!out.ok) back(WEBSITES, out.message);
+  redirect(`${WEBSITES}?report=${(out as { result: { report_id: number } }).result.report_id}&ok=1`);
+}
+
+// ---- Websites: plan, brief, tracking, booking, weekly check ----------------------------------------------------
+
+/** A naira or count typed with commas or spaces; undefined when left empty. */
+const amount = (f: FormData, k: string) => { const v = str(f, k).replace(/[^\d.]/g, ''); return v ? Number(v) : undefined; };
+const defined = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== '')) as Partial<T>;
+
+export async function websitePlanAction(form: FormData) {
+  const s = await requireOwner();
+  const input = defined({ budget_ngn: amount(form, 'budget_ngn'), objective: str(form, 'objective'), duration_days: amount(form, 'duration_days') });
+  const out = await asOwner(s, 'media_plan_build', input);
+  if (!out.ok) back('/websites/plan', out.message);
+  const id = await saveWork(await db(), s.clientId, 'media_plan', input, (out as { result: unknown }).result);
+  redirect(`/websites/plan?id=${id}`);
+}
+
+export async function websiteCreativeAction(form: FormData) {
+  const s = await requireOwner();
+  const kind = str(form, 'destination_kind') || 'whatsapp';
+  const input = defined({
+    offer: str(form, 'offer'), price_ngn: amount(form, 'price_ngn'), tone: str(form, 'tone') || undefined, campaign_id: str(form, 'campaign_id') || undefined,
+    destination: defined({ kind, whatsapp_number: kind === 'whatsapp' ? str(form, 'whatsapp_number') || undefined : undefined,
+      url: kind === 'landing_page' || kind === 'instagram' ? str(form, 'url') || undefined : undefined, prefilled_message: str(form, 'prefilled_message') || undefined }),
+  });
+  const out = await asOwner(s, 'creative_brief_build', input);
+  if (!out.ok) back('/websites/creative', out.message);
+  const id = await saveWork(await db(), s.clientId, 'creative_brief', input, (out as { result: unknown }).result);
+  redirect(`/websites/creative?id=${id}`);
+}
+
+export async function websiteTrackingAction(form: FormData) {
+  const s = await requireOwner();
+  const sites = form.getAll('sites').map(String).filter(Boolean).slice(0, 20);
+  const sizes = form.getAll('sizes').map(String).filter(Boolean).slice(0, 10);
+  if (!sites.length || !sizes.length) back('/websites/tracking', 'Pick at least one site and one banner size.');
+  const input = defined({
+    campaign_name: str(form, 'campaign_name'), destination_url: str(form, 'destination_url'), ga4_measurement_id: str(form, 'ga4_measurement_id').toUpperCase() || undefined,
+    placements: sites.flatMap((site) => sizes.map((size) => ({ site, size }))).slice(0, 100),
+  });
+  const out = await asOwner(s, 'tracking_plan_build', input);
+  if (!out.ok) back('/websites/tracking', out.message);
+  const id = await saveWork(await db(), s.clientId, 'tracking_plan', input, (out as { result: unknown }).result);
+  redirect(`/websites/tracking?id=${id}`);
+}
+
+export async function websiteBookAction(form: FormData) {
+  const s = await requireOwner();
+  const [site, route] = str(form, 'deal').split('|');
+  const out = await asOwner(s, 'payment_intent_create', defined({
+    site, route_id: route, amount_ngn: amount(form, 'amount_ngn'), term_days: amount(form, 'term_days'),
+    flight_start: str(form, 'flight_start'), committed_impressions: amount(form, 'committed_impressions'), description: str(form, 'description') || undefined,
+  }));
+  if (!out.ok) back('/websites/bookings', out.message);
+  redirect(`/websites/bookings?booking=${encodeURIComponent((out as { result: { id: string } }).result.id)}`);
+}
+
+export async function websiteAuditAction(form: FormData) {
+  const s = await requireOwner();
+  const hours = str(form, 'clicks_by_hour') ? str(form, 'clicks_by_hour').split(/[\s,]+/).filter(Boolean).map(Number) : undefined;
+  if (hours && (hours.length !== 24 || hours.some((h) => !Number.isFinite(h) || h < 0))) back('/websites/audit', 'Clicks by hour needs 24 numbers, one for each hour of the day.');
+  const out = await asOwner(s, 'campaign_audit', defined({
+    site: str(form, 'site'), format: str(form, 'format'), booking_id: str(form, 'booking_id') || undefined, size: str(form, 'size') || undefined,
+    ad_server_impressions: amount(form, 'ad_server_impressions'), ad_server_clicks: amount(form, 'ad_server_clicks'), ga4_sessions: amount(form, 'ga4_sessions'),
+    conversions: amount(form, 'conversions'), publisher_reported_impressions: amount(form, 'publisher_reported_impressions'), viewable_impressions: amount(form, 'viewable_impressions'),
+    second_pageview_sessions: amount(form, 'second_pageview_sessions'), avg_session_seconds: amount(form, 'avg_session_seconds'), distinct_device_combos: amount(form, 'distinct_device_combos'),
+    spend_ngn: amount(form, 'spend_ngn'), flight_days: amount(form, 'flight_days'), clicks_by_hour: hours,
+  }));
+  if (!out.ok) back('/websites/audit', out.message);
+  redirect(`/websites/audit?audit=${(out as { result: { audit_id: number } }).result.audit_id}`);
+}
+
+// ---- Back office: direct bookings (moving held money) ---------------------------------------------------------
+
+/** Runs a money tool as the back office, for the business that owns the booking (looked up, never taken from the form). */
+async function asAdminFor(bookingId: string, tool: string, input: Record<string, unknown>) {
+  await requireAdmin();
+  const d = await db();
+  const b = await d.one<{ client_id: string }>('SELECT client_id FROM open_web_bookings WHERE id = ?', [bookingId]);
+  if (!b) back('/admin/bookings', 'No such booking.');
+  const p = await (await import('./server.ts')).platform();
+  const { runTool } = await import('../core/gate.ts');
+  const { TOOLS } = await import('../core/tools/index.ts');
+  return runTool(p, TOOLS, { clientId: b!.client_id, role: 'admin' }, tool, { request_id: crypto.randomUUID(), booking_id: bookingId, ...input });
+}
+
+export async function adminBookingFundAction(form: FormData) {
+  const id = str(form, 'booking_id');
+  const out = await asAdminFor(id, 'payment_mark_funded', { provider_ref: str(form, 'provider_ref') });
+  if (!out.ok) back(`/admin/bookings?booking=${encodeURIComponent(id)}`, out.message);
+  redirect(`/admin/bookings?booking=${encodeURIComponent(id)}&ok=funded`);
+}
+
+export async function adminBookingReleaseAction(form: FormData) {
+  const id = str(form, 'booking_id');
+  const out = await asAdminFor(id, 'payment_release_milestone', {
+    milestone_id: str(form, 'milestone_id'),
+    evidence: defined({ ad_server_impressions: amount(form, 'ad_server_impressions'), first_impression_on: str(form, 'first_impression_on') || undefined,
+      audit_id: amount(form, 'audit_id'), note: str(form, 'note') }),
+  });
+  if (!out.ok) back(`/admin/bookings?booking=${encodeURIComponent(id)}`, out.message);
+  redirect(`/admin/bookings?booking=${encodeURIComponent(id)}&ok=released`);
+}
+
+export async function adminBookingRefundAction(form: FormData) {
+  const id = str(form, 'booking_id');
+  const out = await asAdminFor(id, 'payment_refund', { reason: str(form, 'reason') });
+  if (!out.ok) back(`/admin/bookings?booking=${encodeURIComponent(id)}`, out.message);
+  redirect(`/admin/bookings?booking=${encodeURIComponent(id)}&ok=refunded`);
 }

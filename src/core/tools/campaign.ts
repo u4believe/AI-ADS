@@ -446,7 +446,7 @@ export const campaignTools = [
     input: z.object({
       campaign_id: CAMPAIGN_ID,
       plan: z.object({
-        converts_where: z.string().trim().max(40).describe('Where this business converts, from the interview: whatsapp, instagram_dm, website, phone_call or walk_in.'),
+        converts_where: z.string().trim().max(40).describe('Where this business converts, from the interview: whatsapp, instagram_dm, website, phone_call, walk_in or lead_form.'),
         conversion: z.string().trim().min(5).max(500).describe('What counts as a result for this campaign, e.g. "a WhatsApp conversation started".'),
         objective: z.string().trim().max(200).describe('The Ads Manager objective and conversion location to choose.'),
         steps: z.array(z.string().trim().min(3).max(500)).min(1).max(20).describe('What the owner must set up, in order, in plain language.'),

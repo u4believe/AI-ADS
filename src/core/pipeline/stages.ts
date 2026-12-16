@@ -8,7 +8,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { CapReached, type Gateway } from '../ai/gateway.ts';
+import { CapReached, ModelRefusal, OutputMismatch, type Gateway } from '../ai/gateway.ts';
 import { Refusal, runTool, type Platform, type Role } from '../gate.ts';
 import { TOOLS } from '../tools/index.ts';
 import { AngleInput, BEST_HOOKS, OfferInput, PLATFORMS } from '../tools/campaign.ts';
@@ -33,33 +33,73 @@ async function tool<T = any>(ctx: StageContext, role: Role, name: string, input:
   return out.result as T;
 }
 
+type GenerateRequest = Parameters<Gateway['generate']>[0];
+
+/** Failures that a stronger model may get past: an unusable answer, or a refusal. */
+const climbable = (err: unknown) => err instanceof OutputMismatch || err instanceof ModelRefusal;
+
 /**
- * Generates, then saves. If the save is refused (a near-copy, a repeat, a wrong angle id),
- * the refusal goes back to the model once so it can fix exactly that.
+ * Asks the task's own model; if its answer is unusable (wrong format) or it declines, climbs the escalation ladder
+ * one step at a time (Claude Opus 5.5, then GPT-6.3 Astra) instead of failing the stage.
+ */
+async function generateEscalating<S extends z.ZodType>(gateway: Gateway, req: GenerateRequest & { schema: S }): Promise<z.infer<S>> {
+  const top = gateway.escalationSteps(req.task);
+  for (let level = Number(req.escalate ?? 0) || 0; ; level++) {
+    try {
+      return await gateway.generate({ ...req, escalate: level });
+    } catch (err) {
+      if (level >= top || !climbable(err)) throw err;
+    }
+  }
+}
+
+/**
+ * Generates, then saves. An unusable answer or a refusal climbs the escalation ladder. If the save is refused
+ * (a near-copy, a repeat, a wrong angle id), the reason goes back to the same model once so it can fix exactly that;
+ * if it is refused again, the next try runs one step up the ladder, and so on to the top.
  */
 async function generateAndSave<S extends z.ZodType>(
   ctx: StageContext,
-  gen: { task: Parameters<Gateway['generate']>[0]['task']; promptVersion: string; system: string; user: string; schema: S; maxTokens?: number },
+  gen: { task: GenerateRequest['task']; promptVersion: string; system: string; user: string; schema: S; maxTokens?: number },
   save: (out: z.infer<S>) => Promise<unknown>,
 ): Promise<z.infer<S>> {
+  const top = ctx.gateway.escalationSteps(gen.task);
   let user = gen.user;
-  for (let attempt = 1; ; attempt++) {
-    const out = await ctx.gateway.generate({ ...gen, user, clientId: ctx.clientId, campaignId: ctx.campaignId });
+  let level = 0;
+  let refusedSaves = 0;
+  for (;;) {
+    let out: z.infer<S>;
+    try {
+      out = await ctx.gateway.generate({ ...gen, user, escalate: level, clientId: ctx.clientId, campaignId: ctx.campaignId });
+    } catch (err) {
+      if (level >= top || !climbable(err)) throw err;
+      level++;
+      continue;
+    }
     try {
       await save(out);
       return out;
     } catch (err) {
-      if (!(err instanceof Refusal) || attempt >= 3) throw err;
+      if (!(err instanceof Refusal)) throw err;
+      refusedSaves++;
       user = `${gen.user}\n\n${P.section('YOUR PREVIOUS ANSWER WAS REJECTED', `${err.message}\nFix exactly this and answer again in full.`)}`;
+      // The same model gets one chance to fix what was refused; after that, each new try is one step up the ladder.
+      if (refusedSaves === 1) continue;
+      if (level >= top) throw err;
+      level++;
     }
   }
 }
+
+/** Patterns seen mostly in ads that were stopped within days, with what went wrong: shown so the model steers away. */
+const avoidSection = (avoid: { name: string; summary: string; why_it_fails: string | null }[]) =>
+  avoid.length ? [P.section('PATTERNS THAT DID NOT LAST (seen mostly in ads stopped within a week) — do not build on these', avoid.map((a) => ({ name: a.name, summary: a.summary, what_went_wrong: a.why_it_fails })))] : [];
 
 /** Scope guard (build step 4): runs before the first expensive call of a campaign. */
 export const ScopeVerdict = z.object({ in_scope: z.boolean(), reason: z.string().max(400) });
 
 export async function checkScope(gateway: Gateway, clientId: string, text: string, campaignId?: string): Promise<z.infer<typeof ScopeVerdict>> {
-  return gateway.generate({
+  return generateEscalating(gateway, {
     clientId, campaignId, task: 'scope_guard', promptVersion: P.VERSIONS.scope_guard,
     system: P.SCOPE_GUARD_SYSTEM,
     user: `Is this request in scope?\n\n<request>\n${text.slice(0, 4000)}\n</request>`,
@@ -76,10 +116,10 @@ export async function runOffers(ctx: StageContext): Promise<void> {
   if (!scope.in_scope) throw new StageFailure(`This doesn't look like advertising for your business, so we stopped before writing anything: ${scope.reason}`);
 
   const margin = await tool(ctx, 'strategist', 'get_margin_check');
-  const { patterns } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'offer' });
+  const { patterns, avoid } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'offer' });
   await generateAndSave(ctx, {
     task: 'offers', promptVersion: P.VERSIONS.offers, system: P.strategistSystem(),
-    user: [P.OFFERS_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('GOAL', c.goal ?? 'More sales'), P.section('PATTERNS', patterns)].join('\n\n'),
+    user: [P.OFFERS_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('GOAL', c.goal ?? 'More sales'), P.section('PATTERNS', patterns), ...avoidSection(avoid)].join('\n\n'),
     schema: z.object({ offers: z.array(OfferInput).length(3) }),
   }, (out) => tool(ctx, 'strategist', 'save_offers', { campaign_id: ctx.campaignId, offers: out.offers }));
 }
@@ -90,10 +130,10 @@ export async function runAngles(ctx: StageContext): Promise<void> {
   const offer = c.offers.find((o: any) => o.approved);
   if (!offer) throw new StageFailure('Choose an offer first.');
   const { profile } = await tool(ctx, 'strategist', 'get_business_profile');
-  const { patterns } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'angle' });
+  const { patterns, avoid } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'angle' });
   await generateAndSave(ctx, {
     task: 'angles', promptVersion: P.VERSIONS.angles, system: P.strategistSystem(),
-    user: [P.ANGLES_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('PATTERNS', patterns)].join('\n\n'),
+    user: [P.ANGLES_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('PATTERNS', patterns), ...avoidSection(avoid)].join('\n\n'),
     schema: z.object({ angles: z.array(AngleInput).length(5) }),
   }, (out) => tool(ctx, 'strategist', 'save_angles', { campaign_id: ctx.campaignId, angles: out.angles }));
 }
@@ -122,14 +162,16 @@ export async function runHooks(ctx: StageContext): Promise<void> {
   const { profile } = await tool(ctx, 'copywriter', 'get_business_profile');
   const offer = c.offers.find((o: any) => o.approved);
   const brief = [P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles)];
-  const { patterns } = await tool(ctx, 'copywriter', 'search_patterns', { business_type: profile.business_type, stage: 'hook', limit: 10 });
+  const { patterns, avoid } = await tool(ctx, 'copywriter', 'search_patterns', { business_type: profile.business_type, stage: 'hook', limit: 10 });
+  const { removal_reasons: removals } = await tool(ctx, 'copywriter', 'get_policy_lessons', { limit: 10 });
+  const lessons = [...avoidSection(avoid), ...(removals.length ? [P.section('WHY REAL ADS GET REMOVED (stay clear of these)', removals)] : [])];
   const schema = (n: number) => z.object({ hooks: z.array(HookOut).length(n) });
 
   // 1. First draft of 30, unless a previous attempt already saved them.
   if (!c.hooks.length) {
     await generateAndSave(ctx, {
       task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
-      user: [P.HOOKS_TASK(HOOKS_TO_WRITE), ...brief, P.section('PATTERNS', patterns)].join('\n\n'), schema: schema(HOOKS_TO_WRITE),
+      user: [P.HOOKS_TASK(HOOKS_TO_WRITE), ...brief, P.section('PATTERNS', patterns), ...lessons].join('\n\n'), schema: schema(HOOKS_TO_WRITE),
     }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
   }
 
@@ -139,10 +181,13 @@ export async function runHooks(ctx: StageContext): Promise<void> {
     const unscored = c.hooks.filter((h: any) => !h.discarded && h.critic_score === null);
     if (!unscored.length) return;
     const kept = c.hooks.filter((h: any) => !h.discarded && h.critic_score !== null).map((h: any) => h.text);
-    const out = await ctx.gateway.generate({
+    const out = await generateEscalating(ctx.gateway, {
       clientId: ctx.clientId, campaignId: ctx.campaignId, task: 'critic', promptVersion: P.VERSIONS.critic, system: P.criticSystem(),
       user: [P.CRITIC_TASK, ...brief, P.section('HOOKS', unscored.map((h: any) => ({ id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style, hook_type: h.hook_type, platform: h.platform }))),
-        kept.length ? P.section('ALREADY KEPT (for distinctness)', kept) : ''].join('\n\n'),
+        kept.length ? P.section('ALREADY KEPT (for distinctness)', kept) : '',
+        // What the library has learned: hooks built like proven ads score higher; hooks built like ads that were stopped early score lower.
+        P.section('HOOK PATTERNS PROVEN IN REAL ADS', patterns.map((x: any) => ({ name: x.name, summary: x.summary, long_running_ads: x.proven_in_long_running_ads }))),
+        ...lessons].join('\n\n'),
       schema: CriticOut,
     });
     const ids = new Set(unscored.map((h: any) => h.id));
@@ -166,7 +211,7 @@ export async function runHooks(ctx: StageContext): Promise<void> {
       task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
       user: [P.REPLACEMENT_TASK(n), ...brief,
         P.section('DISCARDED', discarded.map((h: any) => ({ text: h.text, angle_id: h.angle_id, critic_reason: h.critic_reason }))),
-        P.section('KEPT', live.map((h: any) => h.text)), P.section('PATTERNS', patterns)].join('\n\n'),
+        P.section('KEPT', live.map((h: any) => h.text)), P.section('PATTERNS', patterns), ...lessons].join('\n\n'),
       schema: schema(n),
     }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
     await score(false);

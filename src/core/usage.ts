@@ -11,10 +11,16 @@ export interface Usage {
   ai_left_usd_micro: number;
 }
 
+const RENEWAL_GRACE_MS = 3 * 86_400_000;
+
 /** The business's plan and how much of this period's AI allowance is spent. Spend is read from the ledger. */
 export async function usageFor(q: Q, clientId: string): Promise<Usage> {
-  const sub = await q.one<{ plan_code: string; status: string; period_start: Date; period_end: Date; cap: number }>(
-    'SELECT s.plan_code, s.status, s.period_start, s.period_end, p.ai_cap_usd_micro AS cap FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.client_id = ?',
+  // renews: Paystack will charge again. Its monthly date can fall up to 3 days after the 30-day period, so a renewing
+  // plan keeps working through that gap instead of lapsing the day before the card is charged.
+  const sub = await q.one<{ plan_code: string; status: string; period_start: Date; period_end: Date; cap: number; renews: boolean }>(
+    `SELECT s.plan_code, s.status, s.period_start, s.period_end, p.ai_cap_usd_micro AS cap,
+            EXISTS (SELECT 1 FROM paystack_subscriptions ps WHERE ps.customer_code = s.paystack_customer_code AND ps.status = 'active') AS renews
+       FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.client_id = ?`,
     [clientId],
   );
   if (!sub) return { plan: null, status: null, active: false, period_end: null, ai_cap_usd_micro: 0, ai_used_usd_micro: 0, ai_left_usd_micro: 0 };
@@ -27,7 +33,7 @@ export async function usageFor(q: Q, clientId: string): Promise<Usage> {
   return {
     plan: sub.plan_code,
     status: sub.status,
-    active: sub.status === 'active' && sub.period_end.getTime() > Date.now(),
+    active: sub.status === 'active' && sub.period_end.getTime() + (sub.renews ? RENEWAL_GRACE_MS : 0) > Date.now(),
     period_end: sub.period_end.toISOString(),
     ai_cap_usd_micro: sub.cap,
     ai_used_usd_micro: used,

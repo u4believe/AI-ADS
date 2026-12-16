@@ -20,7 +20,7 @@ Saves one answer from the business interview, replacing any earlier answer to th
 
 | Input | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `question` | business_name \| business_type \| what_they_sell \| price_ngn \| cost_ngn \| converts_where \| how_customers_buy \| target_customer \| location \| objections \| proof \| monthly_ad_budget_ngn \| sizes_and_returns \| delivery_area_and_time \| what_customers_notice \| what_makes_different | yes | Which interview question this answers. |
+| `question` | business_name \| business_type \| what_they_sell \| price_ngn \| cost_ngn \| converts_where \| how_customers_buy \| target_customer \| location \| objections \| proof \| monthly_ad_budget_ngn \| sizes_and_returns \| delivery_area_and_time \| what_customers_notice \| what_makes_different \| originality_and_warranty \| what_buyer_gets_and_result \| property_and_documents \| service_area_and_booking | yes | Which interview question this answers. |
 | `answer` | string | yes | The owner's answer. For money questions, digits only, e.g. "15000". |
 | `request_id` | string | yes | A unique ID you make up for this one action (a UUID is ideal). Sending the same request_id again returns the first result instead of repeating the action. Use a new one for every new action. |
 
@@ -28,7 +28,7 @@ Callers: owner_ui, developer, strategist
 
 ### `get_margin_check` — read-only
 
-Returns the profit on one sale, the most the business can pay in ads to win one customer and still break even, a target that keeps half the margin, and a plain warning when ads are unlikely to pay. Use it before proposing offers, so no offer costs more per customer than the business earns. Needs price_ngn and cost_ngn answered first.
+Returns the profit on one sale, the most the business can pay in ads to win one customer and still break even, a target that keeps half the margin, and a plain warning when ads are unlikely to pay. When enough real campaigns have been imported for this type of business, also returns what they actually paid per result (similar_businesses_paid). Use it before proposing offers, so no offer costs more per customer than the business earns. Needs price_ngn and cost_ngn answered first.
 
 No inputs.
 
@@ -192,7 +192,7 @@ Callers: owner_ui, developer
 
 ### `search_patterns` — read-only
 
-Returns the strongest proven patterns for a business type and pipeline stage, strongest first, as short summaries. Use it before proposing offers or angles or writing hooks, then call get_pattern for the ones worth following. Patterns are structures to follow in original wording — never text to copy. Includes patterns filed under "general" that suit any business.
+Returns what the pattern library has learned for a business type and pipeline stage: the strongest patterns to follow (strongest first, with how many real ads that kept running for 30+ days showed each, and how many were stopped within a week), and separately the patterns to avoid — ones seen mostly in ads that did not last, with the weak spots seen in them. Use it before proposing offers or angles or writing hooks, then call get_pattern for the ones worth following. Patterns are structures to follow in original wording — never text to copy. Includes patterns filed under "general" that suit any business.
 
 | Input | Type | Required | Meaning |
 | --- | --- | --- | --- |
@@ -201,7 +201,17 @@ Returns the strongest proven patterns for a business type and pipeline stage, st
 | `language_style` | string | no | Only patterns in this language style, e.g. pidgin. |
 | `limit` | integer | yes |  |
 
-Callers: admin, developer, strategist, copywriter
+Callers: admin, developer, strategist, copywriter, critic
+
+### `get_policy_lessons` — read-only
+
+Returns the most common reasons real ads were removed by the ad platforms (from Google's Ads Transparency data), most common first. Use it when writing or scoring ads, to stay clear of what gets ads taken down. Empty until the reference data has been imported.
+
+| Input | Type | Required | Meaning |
+| --- | --- | --- | --- |
+| `limit` | integer | yes |  |
+
+Callers: admin, developer, copywriter, critic
 
 ### `get_pattern` — read-only
 
@@ -299,10 +309,10 @@ Callers: owner_ui, developer
 
 | Caller | Count | Tools |
 | --- | --- | --- |
-| owner_ui | 13 | get_business_profile, save_interview_answer, get_margin_check, start_campaign, get_campaign, approve_offer, approve_angles, record_selection, get_campaign_package, export_package_pdf, get_plan_and_usage, get_ad_account_setup, save_ad_account_id |
-| admin | 3 | add_pattern, search_patterns, get_pattern |
-| developer | 22 | get_business_profile, save_interview_answer, get_margin_check, start_campaign, get_campaign, save_offers, save_angles, save_hooks, save_critic_scores, record_selection, save_copy_and_briefs, save_tracking_plan, get_campaign_package, export_package_pdf, search_patterns, get_pattern, check_similarity, get_saturation, check_ad_policy, get_plan_and_usage, get_ad_account_setup, save_ad_account_id |
+| owner_ui | 26 | get_business_profile, save_interview_answer, get_margin_check, start_campaign, get_campaign, approve_offer, approve_angles, record_selection, get_campaign_package, export_package_pdf, get_plan_and_usage, get_ad_account_setup, save_ad_account_id, site_gate_check, site_resolve_seller, buying_routes_catalog, media_plan_build, creative_brief_build, tracking_plan_build, benchmarks_get, open_web_capabilities, payment_intent_get, site_full_report, site_record_manual_checks, campaign_audit, payment_intent_create |
+| admin | 19 | add_pattern, search_patterns, get_pattern, get_policy_lessons, site_gate_check, site_resolve_seller, buying_routes_catalog, media_plan_build, creative_brief_build, tracking_plan_build, benchmarks_get, open_web_capabilities, payment_intent_get, site_full_report, site_record_manual_checks, campaign_audit, payment_mark_funded, payment_release_milestone, payment_refund |
+| developer | 34 | get_business_profile, save_interview_answer, get_margin_check, start_campaign, get_campaign, save_offers, save_angles, save_hooks, save_critic_scores, record_selection, save_copy_and_briefs, save_tracking_plan, get_campaign_package, export_package_pdf, search_patterns, get_pattern, check_similarity, get_saturation, get_policy_lessons, check_ad_policy, get_plan_and_usage, get_ad_account_setup, save_ad_account_id, site_gate_check, site_resolve_seller, buying_routes_catalog, media_plan_build, creative_brief_build, tracking_plan_build, benchmarks_get, open_web_capabilities, payment_intent_get, site_full_report, campaign_audit |
 | strategist | 7 | get_business_profile, save_interview_answer, get_margin_check, search_patterns, get_campaign, save_offers, save_angles |
-| copywriter | 9 | get_business_profile, get_campaign, search_patterns, get_pattern, check_similarity, get_saturation, save_hooks, save_copy_and_briefs, save_tracking_plan |
-| critic | 4 | get_campaign, check_similarity, get_saturation, save_critic_scores |
+| copywriter | 10 | get_business_profile, get_campaign, search_patterns, get_pattern, check_similarity, get_saturation, get_policy_lessons, save_hooks, save_copy_and_briefs, save_tracking_plan |
+| critic | 6 | get_campaign, check_similarity, get_saturation, search_patterns, get_policy_lessons, save_critic_scores |
 | compliance | 2 | get_campaign, check_ad_policy |

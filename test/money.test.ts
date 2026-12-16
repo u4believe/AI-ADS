@@ -52,13 +52,15 @@ test('the ledger refuses unbalanced or repeated transactions and cannot be edite
 test('a test payment activates a plan; the same webhook twice changes nothing; debits equal credits', async () => {
   process.env.PAYSTACK_SECRET_KEY = 'sk_test_fake';
   let sentBody: any;
-  const fakeFetch = (async (_url: string, init: any) => {
+  const fakeFetch = (async (url: string, init: any) => {
+    // The first checkout of a plan creates its monthly Paystack plan.
+    if (url.endsWith('/plan')) return new Response(JSON.stringify({ status: true, data: { plan_code: 'PLN_starter' } }), { status: 200 });
     sentBody = JSON.parse(init.body);
     return new Response(JSON.stringify({ status: true, data: { authorization_url: 'https://checkout.paystack.com/x' } }), { status: 200 });
   }) as typeof fetch;
   const { url, reference } = await startCheckout(db, { clientId: 'rival', email: 'r@example.test', planCode: 'starter', callbackUrl: 'http://localhost/back', fetchImpl: fakeFetch });
   assert.equal(url, 'https://checkout.paystack.com/x');
-  assert.deepEqual([sentBody.amount, sentBody.currency, sentBody.reference], [1500000, 'NGN', reference]);
+  assert.deepEqual([sentBody.amount, sentBody.currency, sentBody.reference, sentBody.plan], [1500000, 'NGN', reference, 'PLN_starter']);
   assert.equal((await usageFor(db, 'rival')).active, false);
 
   const event = { event: 'charge.success', data: { reference, amount: 1500000, currency: 'NGN', customer: { customer_code: 'CUS_rival' } } };
@@ -112,10 +114,10 @@ test('the gateway fails over to the backup provider during an outage, not on a b
   assert.equal(unused.calls.length, 0);
 });
 
-test('the scope guard runs through the gateway on the cheap model', async () => {
+test('the scope guard runs through the gateway, on the everyday model', async () => {
   const fake = fakeProvider();
   const gateway = createGateway(db, [fake]);
   assert.equal((await checkScope(gateway, 'demo', 'Write my school assignment')).in_scope, false);
   assert.equal((await checkScope(gateway, 'demo', 'Write an ad for my shoe shop')).in_scope, true);
-  assert.equal(fake.calls[0].model, 'claude-haiku-5-5');
+  assert.equal(fake.calls[0].model, 'qwen/qwen4-max');
 });

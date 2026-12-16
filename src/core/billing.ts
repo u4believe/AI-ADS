@@ -25,10 +25,39 @@ function secret(): string {
   return key;
 }
 
-/** Starts a payment and returns the Paystack page to send the owner to. */
+/** One call to Paystack's API. Its message is passed on; the secret key never is. */
+async function paystack<T>(path: string, init: { method?: string; body?: unknown } = {}, fetchImpl: typeof fetch = fetch): Promise<T> {
+  const res = await fetchImpl(`https://api.paystack.co${path}`, {
+    method: init.method ?? (init.body ? 'POST' : 'GET'),
+    headers: { Authorization: `Bearer ${secret()}`, 'Content-Type': 'application/json' },
+    ...(init.body ? { body: JSON.stringify(init.body) } : {}),
+  });
+  const body = (await res.json().catch(() => ({}))) as { status?: boolean; message?: string; data?: T };
+  if (!res.ok || !body.status) throw new PaystackError(`Paystack: ${body.message ?? `HTTP ${res.status}`}`);
+  return body.data as T;
+}
+export class PaystackError extends Error {}
+
+/**
+ * The Paystack plan behind a Craft plan, created on first use: monthly, in naira, at the plan's price. If a plan's
+ * price changes later, clear its paystack_plan_code so a new Paystack plan is made; existing subscribers keep renewing
+ * at the old price until they switch.
+ */
+async function paystackPlanFor(db: Db, plan: Plan, fetchImpl?: typeof fetch): Promise<string> {
+  if (plan.paystack_plan_code) return plan.paystack_plan_code;
+  const created = await paystack<{ plan_code: string }>('/plan', {
+    body: { name: `${process.env.NEXT_PUBLIC_APP_NAME ?? 'Craft'} ${plan.name}`, amount: plan.price_kobo, interval: 'monthly', currency: 'NGN' },
+  }, fetchImpl);
+  // Two checkouts racing may each create one; the first saved wins and the other Paystack plan is simply unused.
+  await db.run('UPDATE plans SET paystack_plan_code = ? WHERE code = ? AND paystack_plan_code IS NULL', [created.plan_code, plan.code]);
+  return (await db.one<{ c: string }>('SELECT paystack_plan_code AS c FROM plans WHERE code = ?', [plan.code]))!.c;
+}
+
+/** Starts a payment and returns the Paystack page to send the owner to. The payment also starts a monthly renewal. */
 export async function startCheckout(db: Db, opts: { clientId: string; email: string; planCode: string; callbackUrl: string; fetchImpl?: typeof fetch }): Promise<{ url: string; reference: string }> {
   const plan = await db.one<Plan>('SELECT * FROM plans WHERE code = ? AND active', [opts.planCode]);
   if (!plan) throw new Error(`Unknown plan ${opts.planCode}`);
+  const paystackPlan = await paystackPlanFor(db, plan, opts.fetchImpl);
   const reference = `aiads_${randomUUID().replace(/-/g, '')}`;
   await db.run("INSERT INTO payments (reference, client_id, plan_code, amount_kobo, status) VALUES (?,?,?,?, 'pending')", [reference, opts.clientId, plan.code, plan.price_kobo]);
 
@@ -41,8 +70,8 @@ export async function startCheckout(db: Db, opts: { clientId: string; email: str
       currency: 'NGN',
       reference,
       callback_url: opts.callbackUrl,
-      // With a Paystack plan code the charge also starts a renewing subscription on Paystack's side.
-      ...(plan.paystack_plan_code ? { plan: plan.paystack_plan_code } : {}),
+      // The plan code makes this first charge start a monthly subscription on Paystack's side (it takes the plan's amount).
+      plan: paystackPlan,
       metadata: { client_id: opts.clientId, plan_code: plan.code },
     }),
   });
@@ -59,7 +88,7 @@ export function verifySignature(rawBody: string, signature: string | null | unde
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export type WebhookResult = 'activated' | 'already_processed' | 'ignored' | 'marked_past_due' | 'cancelled';
+export type WebhookResult = 'activated' | 'already_processed' | 'ignored' | 'marked_past_due' | 'subscription_recorded' | 'renewal_stopped';
 
 /**
  * Handles a verified Paystack webhook. Sending the same event twice changes nothing:
@@ -76,14 +105,19 @@ export async function handleWebhook(db: Db, event: { event: string; data: any })
 
       if (!payment) {
         // A renewal: Paystack charged the saved card itself, so there is no payment row yet. Match it by customer.
-        const sub = await q.one<{ client_id: string; plan_code: string; price_kobo: number }>(
-          'SELECT s.client_id, s.plan_code, p.price_kobo FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.paystack_customer_code = ?',
-          [d.customer?.customer_code ?? '']);
+        // The plan renewed is the one whose Paystack plan code the charge names, else the business's current plan.
+        const sub = await q.one<{ client_id: string; plan_code: string }>(
+          `SELECT s.client_id, COALESCE((SELECT code FROM plans WHERE paystack_plan_code = ? LIMIT 1), s.plan_code) AS plan_code
+             FROM subscriptions s WHERE s.paystack_customer_code = ?`,
+          [d.plan?.plan_code ?? '', d.customer?.customer_code ?? '']);
         if (!sub) return 'ignored';
+        // Paystack charges the subscribed plan's amount, which may be an older price: record what was actually paid.
+        const charged = Number(d.amount);
+        if (!Number.isSafeInteger(charged) || charged <= 0) return 'ignored';
         const inserted = await q.run("INSERT INTO payments (reference, client_id, plan_code, amount_kobo, status) VALUES (?,?,?,?, 'pending') ON CONFLICT DO NOTHING",
-          [reference, sub.client_id, sub.plan_code, sub.price_kobo]);
+          [reference, sub.client_id, sub.plan_code, charged]);
         if (!inserted) return 'already_processed';
-        payment = { client_id: sub.client_id, plan_code: sub.plan_code, amount_kobo: sub.price_kobo, status: 'pending' };
+        payment = { client_id: sub.client_id, plan_code: sub.plan_code, amount_kobo: charged, status: 'pending' };
       }
       if (payment.status === 'paid') return 'already_processed';
       // Never activate a plan on a payment of the wrong size or currency.
@@ -113,10 +147,80 @@ export async function handleWebhook(db: Db, event: { event: string; data: any })
       return 'activated';
     });
   }
-  if (event.event === 'invoice.payment_failed' || event.event === 'subscription.disable' || event.event === 'subscription.not_renew') {
-    const status = event.event === 'invoice.payment_failed' ? 'past_due' : 'cancelled';
-    const changed = await db.run('UPDATE subscriptions SET status = ?, updated_at = now() WHERE paystack_customer_code = ?', [status, d.customer?.customer_code ?? '']);
-    return changed ? (status === 'past_due' ? 'marked_past_due' : 'cancelled') : 'ignored';
+  if (event.event === 'subscription.create' || event.event === 'subscription.not_renew' || event.event === 'subscription.disable') {
+    // Cancelling stops the renewal only: the business keeps its plan to the end of the month it paid for.
+    const code = String(d.subscription_code ?? '');
+    const customer = String(d.customer?.customer_code ?? '');
+    if (!code || !customer) return 'ignored';
+    const status = String(d.status ?? (event.event === 'subscription.create' ? 'active' : event.event === 'subscription.not_renew' ? 'non-renewing' : 'cancelled'));
+    await db.run(
+      `INSERT INTO paystack_subscriptions (subscription_code, customer_code, email_token, paystack_plan_code, status, next_payment_date)
+       VALUES (?,?,?,?,?,?)
+       ON CONFLICT (subscription_code) DO UPDATE SET status = excluded.status, updated_at = now(),
+         email_token = COALESCE(excluded.email_token, paystack_subscriptions.email_token),
+         paystack_plan_code = COALESCE(excluded.paystack_plan_code, paystack_subscriptions.paystack_plan_code),
+         next_payment_date = COALESCE(excluded.next_payment_date, paystack_subscriptions.next_payment_date)`,
+      [code, customer, d.email_token ?? null, d.plan?.plan_code ?? null, status, d.next_payment_date ?? null]);
+    return event.event === 'subscription.create' ? 'subscription_recorded' : 'renewal_stopped';
+  }
+  if (event.event === 'invoice.payment_failed') {
+    // The renewal charge failed: the plan is paused until the owner pays (they are emailed when it ends).
+    await db.run("UPDATE paystack_subscriptions SET status = 'attention', updated_at = now() WHERE subscription_code = ?", [d.subscription?.subscription_code ?? '']);
+    const changed = await db.run("UPDATE subscriptions SET status = 'past_due', updated_at = now() WHERE paystack_customer_code = ?", [d.customer?.customer_code ?? '']);
+    return changed ? 'marked_past_due' : 'ignored';
   }
   return 'ignored';
+}
+
+// ---- Renewal: see it, cancel it, resume it, update the card ------------------------------------------------------
+
+/** Paystack statuses under which it will charge again. */
+const RENEWING = ['active', 'attention'];
+
+export interface Renewal { subscription_code: string; email_token: string | null; status: string; next_payment_date: string | null; renews: boolean }
+
+/** The business's latest Paystack subscription, if any: whether it renews, and when. */
+export async function renewalFor(q: Q, clientId: string): Promise<Renewal | null> {
+  const r = await q.one<Omit<Renewal, 'renews'>>(
+    `SELECT ps.subscription_code, ps.email_token, ps.status, ps.next_payment_date::text AS next_payment_date
+       FROM paystack_subscriptions ps JOIN subscriptions s ON s.paystack_customer_code = ps.customer_code
+      WHERE s.client_id = ? ORDER BY (ps.status IN ('active', 'attention')) DESC, ps.updated_at DESC LIMIT 1`, [clientId]);
+  return r ? { ...r, renews: RENEWING.includes(r.status) } : null;
+}
+
+/** Locally simulated subscriptions (AIADS_DEV_FAKE_PAYMENTS) never reach Paystack. */
+const simulated = (code: string) => code.startsWith('dev_');
+
+/**
+ * Stops every renewing subscription of the business. The plan stays active to the end of the paid month.
+ * Returns how many were stopped. Throws PaystackError if Paystack refuses, so the owner is never told it worked when it did not.
+ */
+export async function cancelRenewal(db: Db, clientId: string, fetchImpl?: typeof fetch): Promise<number> {
+  const subs = await db.all<{ subscription_code: string; email_token: string | null }>(
+    `SELECT ps.subscription_code, ps.email_token FROM paystack_subscriptions ps JOIN subscriptions s ON s.paystack_customer_code = ps.customer_code
+      WHERE s.client_id = ? AND ps.status IN ('active', 'attention')`, [clientId]);
+  for (const sub of subs) {
+    if (!sub.email_token) throw new PaystackError('Paystack has not sent this subscription\'s details yet. Try again in a few minutes.');
+    if (!simulated(sub.subscription_code)) await paystack('/subscription/disable', { body: { code: sub.subscription_code, token: sub.email_token } }, fetchImpl);
+    await db.run("UPDATE paystack_subscriptions SET status = 'non-renewing', updated_at = now() WHERE subscription_code = ?", [sub.subscription_code]);
+  }
+  return subs.length;
+}
+
+/** Turns a stopped renewal back on, while the paid month is still running. */
+export async function resumeRenewal(db: Db, clientId: string, fetchImpl?: typeof fetch): Promise<boolean> {
+  const r = await renewalFor(db, clientId);
+  const usage = await db.one<{ live: boolean }>("SELECT status = 'active' AND period_end > now() AS live FROM subscriptions WHERE client_id = ?", [clientId]);
+  if (!r || r.renews || !r.email_token || !usage?.live) return false;
+  if (!simulated(r.subscription_code)) await paystack('/subscription/enable', { body: { code: r.subscription_code, token: r.email_token } }, fetchImpl);
+  await db.run("UPDATE paystack_subscriptions SET status = 'active', updated_at = now() WHERE subscription_code = ?", [r.subscription_code]);
+  return true;
+}
+
+/** Paystack's own page for changing the card a subscription is charged to. */
+export async function updateCardLink(db: Db, clientId: string, fetchImpl?: typeof fetch): Promise<string | null> {
+  const r = await renewalFor(db, clientId);
+  if (!r?.renews || simulated(r.subscription_code)) return null;
+  const data = await paystack<{ link?: string }>(`/subscription/${encodeURIComponent(r.subscription_code)}/manage/link`, {}, fetchImpl);
+  return data?.link ?? null;
 }

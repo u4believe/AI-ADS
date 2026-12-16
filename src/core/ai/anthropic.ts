@@ -1,4 +1,4 @@
-/** The primary model provider: Claude, through the official SDK. The API key stays on the server. */
+/** Claude, through the official SDK: the escalation model and the Critic. The API key stays on the server. */
 import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import { EFFORT, ModelRefusal, type Provider, type ProviderRequest, type ProviderResult } from './gateway.ts';
@@ -9,6 +9,8 @@ const SUPPORTS_FALLBACK = /^claude-(opus-5|opus-5-5|sonnet-5-5|fable-5)/;
 export function anthropicProvider(client: Anthropic = new Anthropic()): Provider {
   return {
     name: 'anthropic',
+    // Claude model ids, called directly (not through OpenRouter) so refusal fallbacks, strict output and caching work as built.
+    serves: (model) => model.startsWith('claude-'),
     async complete(req: ProviderRequest): Promise<ProviderResult> {
       const withFallback = SUPPORTS_FALLBACK.test(req.model);
       // Streaming keeps long generations clear of HTTP timeouts; finalMessage() gathers the whole response.

@@ -23,6 +23,15 @@ export default async function Margin({ searchParams }: { searchParams: Promise<{
       </div>
       {m.warning ? <Notice tone={m.margin_ngn <= 0 ? 'bad' : 'warn'}>{m.warning}</Notice>
         : <Notice tone="good">Aim to pay about {naira(m.target_cost_per_customer_ngn)} or less per customer from ads. That keeps half of every sale as profit. Your offers will be built to stay inside this.</Notice>}
+      {m.similar_businesses_paid && (
+        <Notice tone={m.similar_businesses_paid.above_what_this_business_can_pay ? 'warn' : 'info'}>
+          From real ads run for businesses like yours: one {m.similar_businesses_paid.per} usually cost about <strong>{naira(m.similar_businesses_paid.typical_ngn)}</strong>
+          {' '}(most between {naira(m.similar_businesses_paid.range_ngn[0])} and {naira(m.similar_businesses_paid.range_ngn[1])}, across {m.similar_businesses_paid.campaigns} campaigns).
+          {m.similar_businesses_paid.above_what_this_business_can_pay
+            ? ' That is more than one sale is worth to you, so your offers will aim to make each sale bigger — a bundle or a larger pack — rather than cheaper.'
+            : ' That is within what you can afford.'}
+        </Notice>
+      )}
       <p className="text-sm text-muted">Numbers wrong? <Link href="/interview?q=price_ngn" className="text-brand hover:underline">Change the price</Link> or <Link href="/interview?q=cost_ngn" className="text-brand hover:underline">the cost</Link>.</p>
 
       <Card>
