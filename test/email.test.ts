@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deleteAccount, requestCode, AuthError, verifyCode } from '../src/core/auth.ts';
-import { brevoProvider, emailFromEnv, EmailError, parseFrom, resendProvider, sendEmail, type EmailMessage, type EmailProvider } from '../src/core/email.ts';
+import { brevoProvider, emailFromEnv, EmailError, parseFrom, resendProvider, sendEmail, smtpProvider, type EmailMessage, type EmailProvider } from '../src/core/email.ts';
 import { sendPlanReminders } from '../src/core/reminders.ts';
 import { setup } from './helpers.ts';
 
@@ -123,3 +123,29 @@ async function verifyAfterCode(email: string) {
   await requestCode(p.db, email, async (_to, c) => { code = c; });
   return verifyCode(p.db, email, code);
 }
+
+test('SMTP (e.g. Gmail): sends from the account by default; a refused login is reported without the password', async () => {
+  const sent: any[] = [];
+  const ok = smtpProvider({ host: 'smtp.gmail.com', port: 465, user: 'me@gmail.com', password: 'x' }, 'Craft <me@gmail.com>',
+    { async sendMail(o: object) { sent.push(o); return { messageId: '<abc@gmail.com>' }; } });
+  assert.deepEqual(await ok.send(message), { provider: 'smtp', id: '<abc@gmail.com>' });
+  assert.deepEqual(sent[0], { from: { name: 'Craft', address: 'me@gmail.com' }, to: 'ada@example.com', subject: 'Hi', text: 'Hello', html: '<p>Hello</p>' });
+
+  const refused = smtpProvider({ host: 'smtp.gmail.com', port: 465, user: 'me@gmail.com', password: 'secretpass' }, 'me@gmail.com',
+    { async sendMail() { throw Object.assign(new Error('Invalid login: 535-5.7.8 Username and Password not accepted.\nLearn more'), { responseCode: 535 }); } });
+  await assert.rejects(refused.send(message), (e: unknown) => e instanceof EmailError && /\(535\).*Username and Password not accepted/.test(e.message) && !e.message.includes('secretpass'));
+
+  const keep = { ...process.env };
+  try {
+    for (const k of ['EMAIL_PROVIDER', 'SMTP_HOST', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_PORT', 'EMAIL_FROM', 'RESEND_API_KEY', 'BREVO_API_KEY']) delete process.env[k];
+    process.env.EMAIL_PROVIDER = 'smtp';
+    assert.throws(() => emailFromEnv(), /SMTP_HOST, SMTP_USER, SMTP_PASSWORD are not set/);
+    Object.assign(process.env, { SMTP_HOST: 'smtp.gmail.com', SMTP_USER: 'me@gmail.com', SMTP_PASSWORD: 'abcd efgh ijkl mnop' });
+    assert.equal(emailFromEnv().name, 'smtp', 'no EMAIL_FROM needed: the account is the sender');
+    process.env.SMTP_PORT = 'abc';
+    assert.throws(() => emailFromEnv(), /SMTP_PORT/);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+  }
+});

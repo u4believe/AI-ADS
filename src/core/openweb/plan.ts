@@ -60,6 +60,8 @@ export type MediaPlan = {
   };
   frequencyGuidance: typeof FREQUENCY & { note: string };
   warnings: string[];
+  /** The dollar–naira rate used for dollar-priced routes, and where it came from. */
+  fx: PlanFx;
   whatCraftDoes: string[];
   whatNeedsAHuman: string[];
 };
@@ -84,7 +86,11 @@ function round(n: number): number {
   return Math.round(n);
 }
 
-export function buildMediaPlan(input: PlanInput, compare?: ComparisonBenchmark | null): MediaPlan {
+/** The dollar–naira rate a plan converts dollar prices with (live rate plus a safety margin, from src/core/fx.ts). */
+export interface PlanFx { rate: number; market: number; marginPct: number; source: string; asOf: string | null; note: string }
+
+export function buildMediaPlan(input: PlanInput, compare?: ComparisonBenchmark | null, fx?: PlanFx): MediaPlan {
+  const usdNgn = fx?.rate ?? config.usdNgnRate;
   const warnings: string[] = [];
 
   if (input.budgetNgn <= 0) throw new Error("budgetNgn must be positive.");
@@ -118,14 +124,14 @@ export function buildMediaPlan(input: PlanInput, compare?: ComparisonBenchmark |
   // --- forecast ----------------------------------------------------------
   // Blended CPM from the Nigerian figures: walled gardens ₦450–₦2,000,
   // Google display ₦500–₦2,000, open exchange $1–4 converted at the
-  // configured rate. Direct bookings are fixed-fee and modelled separately.
+  // live rate plus the safety margin. Direct bookings are fixed-fee and modelled separately.
   const cpmByRoute: Partial<Record<RouteId, { low: number; high: number }>> = {
     walled_garden: { low: 450, high: 2000 },
     google_ads_audience: { low: 500, high: 2000 },
     google_ads_placement: { low: 600, high: 2400 },
-    dsp_open_exchange: { low: 1 * config.usdNgnRate, high: 4 * config.usdNgnRate },
-    pmp_deal: { low: 5 * config.usdNgnRate, high: 15 * config.usdNgnRate },
-    programmatic_guaranteed: { low: 10 * config.usdNgnRate, high: 30 * config.usdNgnRate },
+    dsp_open_exchange: { low: 1 * usdNgn, high: 4 * usdNgn },
+    pmp_deal: { low: 5 * usdNgn, high: 15 * usdNgn },
+    programmatic_guaranteed: { low: 10 * usdNgn, high: 30 * usdNgn },
     direct_small: { low: 800, high: 6000 },
     direct_established: { low: 1500, high: 12000 },
     sponsored_content: { low: 1000, high: 8000 },
@@ -226,7 +232,8 @@ export function buildMediaPlan(input: PlanInput, compare?: ComparisonBenchmark |
       ...FREQUENCY,
       note: `Cap at ${FREQUENCY.recommendedDailyCap} impressions per person per day where the platform allows it. Direct-bought slots have no frequency control, which is a real disadvantage for repeat-exposure objectives.`,
     },
-    warnings,
+    warnings: fx?.source === 'fallback' ? [...warnings, fx.note] : warnings,
+    fx: fx ?? { rate: usdNgn, market: usdNgn, marginPct: 0, source: 'fixed', asOf: null, note: `Fixed rate from settings: ₦${usdNgn.toLocaleString('en-NG')}.` },
     whatCraftDoes: [
       "Allocates budget across routes and forecasts the range",
       "Generates creative, sizes, UTMs and the tracking spec",

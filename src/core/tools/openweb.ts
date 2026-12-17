@@ -19,6 +19,7 @@ import { classify } from '../openweb/gating.ts';
 import { BlockedAddress, normaliseSite } from '../openweb/net.ts';
 import { inspectPage } from '../openweb/page.ts';
 import { buildMediaPlan, type ComparisonBenchmark } from '../openweb/plan.ts';
+import { usdNgn } from '../fx.ts';
 import { buildSiteReport, type SiteReport } from '../openweb/report.ts';
 import { getManualChecks, recordManualChecks, saveReport } from '../openweb/store.ts';
 import { buildTrackingPlan } from '../openweb/tracking.ts';
@@ -182,15 +183,17 @@ export const openWebTools = [
     name: 'media_plan_build',
     group: 'open_web',
     changes: false,
-    description: 'Splits a budget across buying routes for an objective and forecasts impressions, clicks, conversions and cost per conversion as ranges. Compares the forecast with what businesses of this type actually paid per result on Meta (Craft’s own results, when there are enough) and says whether the budget is large enough to judge placements or only to catch fraud.',
+    description: 'Splits a budget across buying routes for an objective and forecasts impressions, clicks, conversions and cost per conversion as ranges. Dollar prices are converted at the live dollar–naira rate plus a safety margin (the answer says which rate). Compares the forecast with what businesses of this type actually paid per result on Meta (Craft’s own results, when there are enough) and says whether the budget is large enough to judge placements or only to catch fraud.',
     input: z.object({
       budget_ngn: z.number().positive(),
       objective: z.enum(['awareness', 'traffic', 'leads', 'sales']),
       duration_days: z.number().int().positive().max(365),
-      allocation_override: z.record(z.enum(ROUTE_IDS), z.number().min(0).max(1)).optional().describe('Your own split by route id; shares should add up to 1.'),
+      allocation_override: z.partialRecord(z.enum(ROUTE_IDS), z.number().min(0).max(1)).optional().describe('Your own split by route id; shares should add up to 1.'),
     }),
-    async run(ctx, i) {
-      return buildMediaPlan({ budgetNgn: i.budget_ngn, objective: i.objective, durationDays: i.duration_days, ...(i.allocation_override && { allocationOverride: i.allocation_override }) }, await comparisonFor(ctx));
+    // The rate may need a network fetch: done before the transaction opens.
+    prefetch: (ctx) => usdNgn(ctx.q),
+    async run(ctx, i, fx) {
+      return buildMediaPlan({ budgetNgn: i.budget_ngn, objective: i.objective, durationDays: i.duration_days, ...(i.allocation_override && { allocationOverride: i.allocation_override }) }, await comparisonFor(ctx), fx);
     },
   }),
 

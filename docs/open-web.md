@@ -70,4 +70,4 @@ Plans, briefs and tracking are stored in `open_web_work` (`migrations/010_open_w
 - Slot counts come from the server-rendered HTML, not a browser: lower bounds for sites that load ads with JavaScript.
 - Never automatable: live GA4 access, installing the ad tag, signing an insertion order, sighting the placement from an
   unfamiliar device, publisher-side viewability.
-- Figures are December 2026 vintage (`src/core/openweb/data.ts`); review quarterly, and `CRAFT_USD_NGN_RATE` more often.
+- Figures are December 2026 vintage (`src/core/openweb/data.ts`); review quarterly. The dollar–naira rate is live (`src/core/fx.ts`): Open Exchange Rates (hourly; `OPEN_EXCHANGE_RATES_APP_ID`), with ExchangeRate-API's daily open feed as backup, fetched at most once an hour, plus `CRAFT_FX_MARGIN_PCT` (10%) so dollar costs err high; `CRAFT_USD_NGN_RATE` is only the last resort.

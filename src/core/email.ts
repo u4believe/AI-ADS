@@ -2,9 +2,12 @@
  * Sending email: login codes and plan reminders. One provider, chosen in settings:
  *   EMAIL_PROVIDER=resend  (RESEND_API_KEY)  — https://resend.com/docs/api-reference/emails/send-email
  *   EMAIL_PROVIDER=brevo   (BREVO_API_KEY)   — https://developers.brevo.com/reference/sendtransacemail
+ *   EMAIL_PROVIDER=smtp    (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD) — any SMTP server, e.g. Gmail with an
+ *                          app password: fine for testing; Gmail limits sending and rewrites the sender to the account.
  * EMAIL_FROM is the sender, e.g. "Craft <hello@yourdomain.ng>"; its domain must be verified with the provider.
  * With no provider, emails are printed on the server — on a developer's machine only; production refuses.
  */
+import nodemailer from 'nodemailer';
 import type { Db } from './db.ts';
 
 export interface EmailMessage { to: string; subject: string; text: string; html: string }
@@ -65,6 +68,33 @@ export function brevoProvider(apiKey: string, from: string, fetchImpl: typeof fe
   };
 }
 
+export interface SmtpSettings { host: string; port: number; user: string; password: string }
+
+/**
+ * Any SMTP server. Port 465 uses TLS from the start; 587 (and others) must upgrade with STARTTLS, so the password is
+ * never sent in the clear. Errors keep the server's reason (e.g. "Username and Password not accepted"), never the password.
+ */
+export function smtpProvider(settings: SmtpSettings, from: string, transport?: { sendMail(o: object): Promise<{ messageId?: string }> }): EmailProvider {
+  const sender = parseFrom(from);
+  const mailer = transport ?? nodemailer.createTransport({
+    host: settings.host, port: settings.port, secure: settings.port === 465, requireTLS: settings.port !== 465,
+    auth: { user: settings.user, pass: settings.password },
+    connectionTimeout: 10_000, greetingTimeout: 10_000, socketTimeout: 20_000,
+  });
+  return {
+    name: 'smtp',
+    async send(m) {
+      try {
+        const info = await mailer.sendMail({ from: { name: sender.name, address: sender.email }, to: m.to, subject: m.subject, text: m.text, html: m.html });
+        return { provider: 'smtp', id: info.messageId ?? null };
+      } catch (err) {
+        const e = err as { message?: string; responseCode?: number };
+        throw new EmailError(`The SMTP server refused the email${e.responseCode ? ` (${e.responseCode})` : ''}: ${String(e.message ?? err).split('\n')[0].slice(0, 300)}`);
+      }
+    },
+  };
+}
+
 /** Prints the email on the server. For a developer's machine only. */
 export const consoleProvider: EmailProvider = {
   name: 'console',
@@ -84,7 +114,19 @@ export function emailFromEnv(fetchImpl: typeof fetch = fetch): EmailProvider {
     if (!from) throw new EmailError('Set EMAIL_FROM, e.g. "Craft <hello@yourdomain.ng>".');
     return choice === 'resend' ? resendProvider(key, from, fetchImpl) : brevoProvider(key, from, fetchImpl);
   }
-  if (choice && choice !== 'console') throw new EmailError(`Unknown EMAIL_PROVIDER "${choice}". Use resend or brevo.`);
+  if (choice === 'smtp') {
+    const host = process.env.SMTP_HOST?.trim();
+    const user = process.env.SMTP_USER?.trim();
+    // Google shows app passwords in groups of four with spaces; the spaces are not part of it.
+    const password = process.env.SMTP_PASSWORD?.replace(/\s+/g, '');
+    const port = Number(process.env.SMTP_PORT ?? 465);
+    const missing = [!host && 'SMTP_HOST', !user && 'SMTP_USER', !password && 'SMTP_PASSWORD'].filter(Boolean);
+    if (missing.length) throw new EmailError(`EMAIL_PROVIDER is smtp but ${missing.join(', ')} ${missing.length > 1 ? 'are' : 'is'} not set.`);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) throw new EmailError('SMTP_PORT must be a port number, e.g. 465 or 587.');
+    // Gmail only sends as the signed-in account (or its verified aliases), so the account is the default sender.
+    return smtpProvider({ host: host!, port, user: user!, password: password! }, from || user!);
+  }
+  if (choice && choice !== 'console') throw new EmailError(`Unknown EMAIL_PROVIDER "${choice}". Use resend, brevo or smtp.`);
   if (process.env.NODE_ENV === 'production') throw new EmailError('Email is not set up on this server (EMAIL_PROVIDER), so login codes cannot be sent.');
   return consoleProvider;
 }

@@ -16,6 +16,7 @@ export const config = {
   get respectRobots() { return bool('CRAFT_RESPECT_ROBOTS', true); },
   get rdapBase() { return str('CRAFT_RDAP_BASE', 'https://rdap.org/domain'); },
   get currency() { return 'NGN'; },
+  /** Last-resort rate only: the live rate (src/core/fx.ts) is used whenever it can be fetched. */
   get usdNgnRate() { return num('CRAFT_USD_NGN_RATE', 1530); },
   get firstBookingMaxNgn() { return num('CRAFT_FIRST_BOOKING_MAX_NGN', 50_000); },
   get firstBookingMaxDays() { return num('CRAFT_FIRST_BOOKING_MAX_DAYS', 7); },

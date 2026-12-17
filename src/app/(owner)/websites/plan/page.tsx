@@ -46,6 +46,7 @@ export default async function MediaPlan({ searchParams }: { searchParams: Promis
               <Stat label="Cost per result" value={range(f.costPerConversionNgn, '₦')} />
             </div>
             <p className="mt-3 text-xs text-muted">Forecast as ranges, from {f.basisLabel} at {range(f.assumedCpmNgn, '₦')} per 1,000 views. {f.source}</p>
+            {p.fx && <p className="mt-1 text-xs text-muted">Dollar prices in naira at ₦{Number(p.fx.rate).toLocaleString('en-NG')} to the dollar: {p.fx.note}{p.fx.asOf ? ` Rate published ${new Date(p.fx.asOf).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}.` : ''}</p>}
           </Card>
 
           <Card className="overflow-x-auto">

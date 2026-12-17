@@ -179,6 +179,9 @@ Craft emails login codes and plan reminders (3 days before a plan ends, and once
 | --- | --- | --- |
 | Resend | `EMAIL_PROVIDER=resend`, `RESEND_API_KEY` | 3,000 emails a month, 100 a day |
 | Brevo | `EMAIL_PROVIDER=brevo`, `BREVO_API_KEY` | see brevo.com/pricing |
+| Any SMTP server (e.g. Gmail, for testing) | `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | Gmail: a Google app password; personal accounts send a limited number a day |
+
+Check the setup with `npm run email-test -- you@example.com`.
 
 Both need `EMAIL_FROM` (e.g. `Craft <hello@yourdomain.ng>`) on a domain you've verified with the provider (DNS records it gives you), or emails are refused or land in spam. `AIADS_PUBLIC_URL` is used for the "Pay for next month" link. In production with no provider the app refuses to sign anyone in, rather than printing codes to a log. Every email is recorded in `email_log`; "Delete my data" removes those records.
 

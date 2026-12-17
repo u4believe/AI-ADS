@@ -9,6 +9,9 @@ import { openPlatform } from '../src/core/platform.ts';
 import { seed } from '../src/core/seed.ts';
 import { TOOLS } from '../src/core/tools/index.ts';
 
+// Tests never reach the live exchange-rate feed; fx tests pass their own stand-in.
+process.env.CRAFT_FX_LIVE ??= 'off';
+
 export async function testDb(): Promise<{ db: Db; schema: string }> {
   const schema = `t_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const admin = new pg.Client({ connectionString: defaultDatabaseUrl() });
