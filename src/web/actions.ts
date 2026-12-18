@@ -259,6 +259,9 @@ export async function deleteMyDataAction(form: FormData) {
     console.error(err);
     back('/settings', 'We could not cancel your plan\'s renewal with Paystack, so nothing was deleted. Please try again in a minute.');
   }
+  // Connected TikTok and Google Ads accounts: access revoked where the platform allows it, tokens deleted.
+  const { disconnect, CONN_PLATFORMS } = await import('../core/connections.ts');
+  for (const p of CONN_PLATFORMS) await disconnect(await db(), s.clientId, p).catch(() => {});
   await deleteAccount(await db(), s.userId);
   (await cookies()).delete(SESSION_COOKIE);
   redirect('/?deleted=1');
@@ -559,4 +562,46 @@ export async function adminBookingRefundAction(form: FormData) {
   const out = await asAdminFor(id, 'payment_refund', { reason: str(form, 'reason') });
   if (!out.ok) back(`/admin/bookings?booking=${encodeURIComponent(id)}`, out.message);
   redirect(`/admin/bookings?booking=${encodeURIComponent(id)}&ok=refunded`);
+}
+
+// ---- Connected TikTok and Google Ads accounts ------------------------------------------------------------------
+
+const connPlatform = async (form: FormData) => {
+  const { CONN_PLATFORMS } = await import('../core/connections.ts');
+  const p = str(form, 'platform');
+  if (!(CONN_PLATFORMS as string[]).includes(p)) back('/connections', 'Unknown platform.');
+  return p as 'tiktok' | 'google_ads';
+};
+
+export async function chooseConnectionAccountAction(form: FormData) {
+  const s = await requireOwner();
+  const { chooseAccount, syncConnection } = await import('../core/connections.ts');
+  const p = await connPlatform(form);
+  try {
+    await chooseAccount(await db(), s.clientId, p, str(form, 'account_id'));
+  } catch (err) {
+    back('/connections', err instanceof Error ? err.message : 'Could not choose that account.');
+  }
+  // First results straight away; the worker keeps them up to date daily.
+  await syncConnection(await db(), s.clientId, p).catch(() => {});
+  redirect('/connections');
+}
+
+export async function syncConnectionAction(form: FormData) {
+  const s = await requireOwner();
+  const { syncConnection } = await import('../core/connections.ts');
+  const p = await connPlatform(form);
+  try {
+    await syncConnection(await db(), s.clientId, p);
+  } catch (err) {
+    back('/connections', err instanceof Error ? err.message : 'Could not get results just now.');
+  }
+  redirect('/connections?synced=1');
+}
+
+export async function disconnectAction(form: FormData) {
+  const s = await requireOwner();
+  const { disconnect } = await import('../core/connections.ts');
+  await disconnect(await db(), s.clientId, await connPlatform(form));
+  redirect('/connections?disconnected=1');
 }

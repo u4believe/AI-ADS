@@ -1,6 +1,7 @@
 /** Runs pipeline jobs. Start with: npm run worker */
 import { join } from 'node:path';
 import { sendPlanReminders } from './core/reminders.ts';
+import { syncAllConnections } from './core/connections.ts';
 import { emailFromEnv } from './core/email.ts';
 import { createGateway, describeRouting, routingProblems } from './core/ai/gateway.ts';
 import { providersFromEnv } from './core/ai/providers.ts';
@@ -48,6 +49,9 @@ let lastReminders = 0;
 const DAY = 24 * 60 * 60_000;
 /** Once a day: pull connected Meta ad accounts, then break down new ads so the memory learns from them. */
 async function dailyLearning() {
+  // Owners' connected TikTok and Google Ads accounts: yesterday's results per ad.
+  const conns = await syncAllConnections(db).catch((err) => { console.error('aiads worker: connected accounts failed:', err); return null; });
+  if (conns && (conns.done || conns.failed)) console.log(`aiads worker: connected accounts updated: ${conns.done}${conns.failed ? `, ${conns.failed} failed` : ''}`);
   if (process.env.META_MARKETING_TOKEN && !fake) {
     const r = await syncAll(db, metaClient());
     for (const d of r.done) console.log(`aiads worker: synced ${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`);

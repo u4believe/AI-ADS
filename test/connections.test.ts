@@ -1,0 +1,139 @@
+/** Owners' TikTok and Google Ads connections: encrypted tokens, safe sign-in, account lists, daily results. */
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chooseAccount, ConnectionError, disconnect, finishConnection, startConnection, syncConnection } from '../src/core/connections.ts';
+import { open, seal, SecretsError } from '../src/core/secrets.ts';
+import { setup } from './helpers.ts';
+
+const p = await setup();
+Object.assign(process.env, {
+  AIADS_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'), AIADS_PUBLIC_URL: 'https://craft.test',
+  TIKTOK_ADS_APP_ID: 'tt_app', TIKTOK_ADS_APP_SECRET: 'tt_secret', TIKTOK_ADS_AUTH_URL: 'https://business-api.tiktok.com/portal/auth?app_id=tt_app&redirect_uri=https%3A%2F%2Fcraft.test%2Fapi%2Fconnections%2Ftiktok%2Fcallback',
+  GOOGLE_ADS_CLIENT_ID: 'g_client', GOOGLE_ADS_CLIENT_SECRET: 'g_secret',
+});
+
+/** A stand-in for TikTok's and Google's APIs, answering in their documented shapes; records every call. */
+function platforms(o: { tiktokTokenBad?: boolean } = {}) {
+  const calls: { url: string; method: string; headers: Record<string, string>; body: string }[] = [];
+  const f = (async (url: string, init: RequestInit = {}) => {
+    const u = new URL(url);
+    const body = typeof init.body === 'string' ? init.body : init.body ? String(init.body) : '';
+    calls.push({ url, method: init.method ?? 'GET', headers: (init.headers ?? {}) as Record<string, string>, body });
+    const ok = (data: unknown) => Response.json({ code: 0, message: 'OK', request_id: 'r1', data });
+    switch (u.pathname) {
+      case '/open_api/v1.3/oauth2/access_token/': return ok({ access_token: 'tt_access', advertiser_ids: ['7001'] });
+      case '/open_api/v1.3/oauth2/advertiser/get/': return ok({ list: [{ advertiser_id: '7001', advertiser_name: 'Kemi Leather TikTok' }] });
+      case '/open_api/v1.3/report/integrated/get/':
+        if (o.tiktokTokenBad) return Response.json({ code: 40105, message: 'Access token is incorrect or has been revoked.', request_id: 'r2' });
+        return ok({ list: [{ dimensions: { ad_id: '9001', stat_time_day: '2026-12-16 00:00:00' }, metrics: { spend: '12500.50', impressions: '8000', clicks: '140', conversion: '9' } }], page_info: { page: 1, total_page: 1 } });
+      case '/open_api/v1.3/ad/get/': return ok({ list: [{ ad_id: '9001', ad_name: 'Totes — hook 1', ad_text: 'Handmade leather totes. Tap to message us.' }] });
+      case '/token': {
+        const form = new URLSearchParams(body);
+        if (form.get('grant_type') === 'authorization_code') return Response.json({ access_token: 'g_access', refresh_token: 'g_refresh', expires_in: 3600 });
+        return Response.json({ access_token: 'g_access_2', expires_in: 3600 });
+      }
+      case '/v26/customers:listAccessibleCustomers': return Response.json({ resourceNames: ['customers/1234567890', 'customers/5550001111'] });
+      case '/revoke': return new Response('', { status: 200 });
+    }
+    const search = /^\/v26\/customers\/(\d+)\/googleAds:search$/.exec(u.pathname);
+    if (search) {
+      const q = JSON.parse(body);
+      if (/FROM customer$/.test(q.query.trim())) {
+        if (search[1] === '5550001111') return Response.json({ error: { code: 403, message: 'The caller does not have permission' } }, { status: 403 });
+        return Response.json({ results: [{ customer: { descriptiveName: 'Kemi Leather Works', currencyCode: 'NGN' } }] });
+      }
+      // Two pages of ad results.
+      if (!q.pageToken) return Response.json({ results: [{ adGroupAd: { ad: { id: '501', name: 'Shorts — hook 1' } }, segments: { date: '2026-12-16' }, metrics: { costMicros: '4500000000', impressions: '3000', clicks: '60', conversions: 4 } }], nextPageToken: 'p2' });
+      return Response.json({ results: [{ adGroupAd: { ad: { id: '501', name: 'Shorts — hook 1' } }, segments: { date: '2026-12-17' }, metrics: { costMicros: '1500000000', impressions: '1000', clicks: '20', conversions: 1 } }] });
+    }
+    return new Response('not found', { status: 404 });
+  }) as unknown as typeof fetch;
+  return { f, calls };
+}
+
+test('tokens are stored encrypted; a tampered or wrongly-keyed value is refused', () => {
+  const box = seal({ access_token: 'secret_token' });
+  assert.ok(!box.includes('secret_token'));
+  assert.deepEqual(open(box), { access_token: 'secret_token' });
+  const parts = box.split('.');
+  assert.throws(() => open([parts[0], parts[1], parts[2], Buffer.from('tampered').toString('base64')].join('.')), SecretsError);
+  const keep = process.env.AIADS_TOKEN_KEY;
+  process.env.AIADS_TOKEN_KEY = Buffer.alloc(32, 9).toString('base64');
+  assert.throws(() => open(box), /could not be decrypted/);
+  process.env.AIADS_TOKEN_KEY = keep;
+});
+
+test('TikTok: sign-in only for the business that started it, once; then accounts, and each ad\'s daily results', async () => {
+  const api = platforms();
+  const url = new URL(await startConnection(p.db, 'demo', 'tiktok'));
+  assert.equal(url.host, 'business-api.tiktok.com');
+  const state = url.searchParams.get('state')!;
+  assert.ok(state.length >= 24);
+
+  // Another business cannot finish this sign-in, and a made-up state is refused.
+  await assert.rejects(finishConnection(p.db, 'rival', 'tiktok', state, 'code', api.f), ConnectionError);
+  await assert.rejects(finishConnection(p.db, 'demo', 'tiktok', 'forged', 'code', api.f), /expired or was not started here/);
+  const { accounts } = await finishConnection(p.db, 'demo', 'tiktok', state, 'tt_code', api.f);
+  assert.deepEqual(accounts, [{ id: '7001', name: 'Kemi Leather TikTok', currency: null }]);
+  await assert.rejects(finishConnection(p.db, 'demo', 'tiktok', state, 'tt_code', api.f), /expired/, 'a sign-in works once');
+
+  const exchange = api.calls.find((c) => c.url.endsWith('/oauth2/access_token/'))!;
+  assert.deepEqual(JSON.parse(exchange.body), { app_id: 'tt_app', secret: 'tt_secret', auth_code: 'tt_code' });
+  assert.equal(api.calls.find((c) => c.url.includes('/oauth2/advertiser/get/'))!.headers['Access-Token'], 'tt_access');
+  const stored = await p.db.one<{ token_box: string; account_id: string }>("SELECT token_box, account_id FROM ad_connections WHERE client_id = 'demo' AND platform = 'tiktok'");
+  assert.ok(!stored!.token_box.includes('tt_access'), 'the token is not stored readable');
+  assert.equal(stored!.account_id, '7001', 'a single account is chosen automatically');
+
+  await syncConnection(p.db, 'demo', 'tiktok', api.f);
+  const report = new URL(api.calls.find((c) => c.url.includes('/report/integrated/get/'))!.url);
+  assert.deepEqual([report.searchParams.get('report_type'), report.searchParams.get('data_level'), report.searchParams.get('dimensions')], ['BASIC', 'AUCTION_AD', '["ad_id","stat_time_day"]']);
+  const row = await p.db.one<any>("SELECT ad_name, ad_text, spend_micro, impressions, clicks, results, day::text FROM connected_ad_results WHERE client_id = 'demo' AND platform = 'tiktok'");
+  assert.deepEqual([row.ad_name, row.day, Number(row.spend_micro), Number(row.impressions), Number(row.clicks), Number(row.results)], ['Totes — hook 1', '2026-12-16', 12500500000, 8000, 140, 9]);
+  assert.match(row.ad_text, /Tap to message us/);
+});
+
+test('Google Ads: lasting access, accounts with names and currency, results across pages, refreshed access, disconnect revokes', async () => {
+  const api = platforms();
+  const url = new URL(await startConnection(p.db, 'demo', 'google_ads'));
+  assert.equal(url.origin + url.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+  assert.deepEqual([url.searchParams.get('scope'), url.searchParams.get('access_type'), url.searchParams.get('redirect_uri')],
+    ['https://www.googleapis.com/auth/adwords', 'offline', 'https://craft.test/api/connections/google_ads/callback']);
+  const { accounts } = await finishConnection(p.db, 'demo', 'google_ads', url.searchParams.get('state')!, 'g_code', api.f);
+  assert.deepEqual(accounts, [{ id: '1234567890', name: 'Kemi Leather Works', currency: 'NGN' }, { id: '5550001111', name: '5550001111', currency: null }]);
+  assert.equal((await p.db.one<{ a: string | null }>("SELECT account_id AS a FROM ad_connections WHERE client_id = 'demo' AND platform = 'google_ads'"))!.a, null, 'two accounts: the owner chooses');
+
+  await assert.rejects(chooseAccount(p.db, 'demo', 'google_ads', '999'), /not one this connection can read/);
+  await chooseAccount(p.db, 'demo', 'google_ads', '1234567890');
+  await syncConnection(p.db, 'demo', 'google_ads', api.f);
+  const rows = await p.db.all<any>("SELECT day::text, spend_micro, results FROM connected_ad_results WHERE client_id = 'demo' AND platform = 'google_ads' ORDER BY day");
+  assert.deepEqual(rows.map((r) => [r.day, Number(r.spend_micro), Number(r.results)]), [['2026-12-16', 4500000000, 4], ['2026-12-17', 1500000000, 1]]);
+  const query = JSON.parse(api.calls.find((c) => c.url.endsWith('/customers/1234567890/googleAds:search') && c.body.includes('ad_group_ad'))!.body).query;
+  assert.match(query, /metrics\.cost_micros.*FROM ad_group_ad WHERE segments\.date BETWEEN/s);
+
+  // An expired access token is refreshed with the refresh token before syncing.
+  await p.db.run("UPDATE ad_connections SET token_box = ? WHERE client_id = 'demo' AND platform = 'google_ads'", [seal({ access_token: 'old', refresh_token: 'g_refresh', expires_at: Date.now() - 1000 })]);
+  await syncConnection(p.db, 'demo', 'google_ads', api.f);
+  const refresh = api.calls.filter((c) => c.url.endsWith('/token')).at(-1)!;
+  assert.equal(new URLSearchParams(refresh.body).get('grant_type'), 'refresh_token');
+  assert.equal(api.calls.at(-1)!.headers.authorization, 'Bearer g_access_2');
+
+  await disconnect(p.db, 'demo', 'google_ads', api.f);
+  assert.ok(api.calls.some((c) => c.url.startsWith('https://oauth2.googleapis.com/revoke?token=g_refresh')));
+  assert.equal(await p.db.one("SELECT 1 FROM ad_connections WHERE client_id = 'demo' AND platform = 'google_ads'"), undefined);
+});
+
+test('a revoked token asks the owner to connect again; one business never sees another\'s connection', async () => {
+  const bad = platforms({ tiktokTokenBad: true });
+  await assert.rejects(syncConnection(p.db, 'demo', 'tiktok', bad.f), (e: unknown) => e instanceof ConnectionError && e.reconnect);
+  const c = await p.db.one<{ status: string; last_error: string }>("SELECT status, last_error FROM ad_connections WHERE client_id = 'demo' AND platform = 'tiktok'");
+  assert.equal(c!.status, 'needs_reconnect');
+  assert.match(c!.last_error, /revoked/);
+  assert.equal((await p.db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM ad_connections WHERE client_id = 'rival'"))!.n, 0);
+  assert.equal(await syncConnection(p.db, 'rival', 'tiktok', bad.f).then((r) => r.rows), 0, 'nothing to sync for a business without a connection');
+
+  // Without the settings, nothing can be started.
+  const keep = process.env.TIKTOK_ADS_AUTH_URL;
+  delete process.env.TIKTOK_ADS_AUTH_URL;
+  await assert.rejects(startConnection(p.db, 'demo', 'tiktok'), /not set up on this server/);
+  process.env.TIKTOK_ADS_AUTH_URL = keep;
+});

@@ -18,7 +18,7 @@ function FacebookConnect() {
 /** TikTok and YouTube use their own ad accounts; their set-up is in the publish guide. */
 function OtherPlatforms() {
   return (
-    <Notice>This page is your <strong>Meta</strong> ad account: one account runs your ads on Facebook and Instagram. Advertising on TikTok or YouTube too? They use their own accounts — <Link href="/publish-guide" className="underline">the set-up steps are in the publish guide</Link>.</Notice>
+    <Notice>This page is your <strong>Meta</strong> ad account: one account runs your ads on Facebook and Instagram. Advertising on TikTok or YouTube too? They use their own accounts: <Link href="/publish-guide" className="underline">set them up with the publish guide</Link>, then <Link href="/connections" className="underline">connect them</Link> to see each ad's results here.</Notice>
   );
 }
 
