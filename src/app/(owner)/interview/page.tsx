@@ -3,7 +3,7 @@ import { redirect } from 'next/navigation';
 import { questionsFor } from '../../../core/interview.ts';
 import { saveAnswerAction } from '../../../web/actions.ts';
 import { DictateButton } from '../../../web/components/client.tsx';
-import { Button, Card, ErrorFromQuery, inputClass, Page } from '../../../web/components/ui.tsx';
+import { Button, ButtonLink, Card, ErrorFromQuery, inputClass, Page } from '../../../web/components/ui.tsx';
 import { asOwnerOk, requireOwner } from '../../../web/server.ts';
 
 /** One question per screen. Saves as it goes, so the owner can stop and resume. */
@@ -16,9 +16,23 @@ export default async function Interview({ searchParams }: { searchParams: Promis
 
   const current = q ? questions.find((x) => x.key === q) : review ? undefined : questions.find((x) => !(x.key in profile));
   if (!current) {
-    if (!review && questions.filter((x) => x.required).every((x) => x.key in profile)) redirect('/margin');
+    const requiredDone = questions.filter((x) => x.required).every((x) => x.key in profile);
+    if (!review && requiredDone) redirect('/margin');
+    const firstUnanswered = questions.find((x) => !(x.key in profile));
+    const firstRequiredUnanswered = questions.find((x) => x.required && !(x.key in profile));
+    // Always a way on from here: answer what is left, or go on to the margin check.
+    const next = (
+      <div className="flex flex-wrap items-center gap-3">
+        {requiredDone
+          ? <ButtonLink href="/margin">Continue to margin check</ButtonLink>
+          : <ButtonLink href={`/interview?q=${firstRequiredUnanswered!.key}`}>Continue answering</ButtonLink>}
+        {requiredDone && firstUnanswered && <ButtonLink href={`/interview?q=${firstUnanswered.key}`} variant="secondary">Answer the rest</ButtonLink>}
+        <span className="text-sm text-muted">{answered} of {questions.length} answered{!requiredDone ? ' · the margin check opens once the required questions are done' : ''}</span>
+      </div>
+    );
     return (
       <Page title="Your business" lead="Everything you told us. Change any answer — new campaigns use the latest.">
+        {next}
         <Card>
           <dl className="divide-y divide-line">
             {questions.map((x) => (
@@ -32,6 +46,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
             ))}
           </dl>
         </Card>
+        {next}
       </Page>
     );
   }

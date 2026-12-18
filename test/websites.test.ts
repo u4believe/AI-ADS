@@ -26,3 +26,27 @@ test('a media plan is saved for the business that made it; another business cann
   await p.db.run("DELETE FROM businesses WHERE id = 'temp_biz'");
   assert.equal(await latestWork(p.db, 'temp_biz', 'tracking_plan'), null);
 });
+
+test('a site lists only the ways of buying it accepts, from its own ads.txt and pages', async () => {
+  const { deriveRoutes } = await import('../src/core/openweb/gating.ts');
+  const line = (sellerDomain: string, relationship: string) => ({ sellerDomain, relationship, recognisedExchange: true });
+  const page = (o: { tech?: string[]; advertise?: boolean }) => ({ detected: (o.tech ?? []).map((id) => ({ id })), commerce: { advertisePageUrl: o.advertise ? 'https://x.ng/advertise' : null, mediaKitUrl: null } });
+  const ids = (r: { available: { id: string }[] }) => r.available.map((x) => x.id).sort();
+
+  // Resold through exchanges only: Google placement and a DSP — no deals, no direct booking, no Meta, no audience targeting.
+  const resold = deriveRoutes('open_programmatic', { sellers: [line('google.com', 'RESELLER'), line('pubmatic.com', 'RESELLER')], counts: { direct: 0 } } as any, page({}) as any, 80);
+  assert.deepEqual(ids(resold), ['dsp_open_exchange', 'google_ads_placement']);
+  assert.ok(resold.blocked.some((b) => b.route === 'pmp_deal' && /only resold/.test(b.why)));
+
+  // Sells through exchanges as the direct seller AND has an advertise page: deals, direct booking and sponsored articles too.
+  const sells = deriveRoutes('open_programmatic', { sellers: [line('google.com', 'DIRECT')], counts: { direct: 1 } } as any, page({ advertise: true }) as any, 80);
+  assert.deepEqual(ids(sells), ['direct_established', 'dsp_open_exchange', 'google_ads_placement', 'pmp_deal', 'programmatic_guaranteed', 'sponsored_content']);
+
+  // Ads on the page but no ads.txt: Google placement (AdSense) and a direct booking — not sponsored articles without an advertise page.
+  const direct = deriveRoutes('direct_only', { sellers: [], counts: { direct: 0 } } as any, page({ tech: ['adsense'] }) as any, 50);
+  assert.deepEqual(ids(direct), ['direct_small', 'google_ads_placement']);
+
+  // Below the quality floor, no money is routed to the publisher.
+  const weak = deriveRoutes('direct_only', { sellers: [], counts: { direct: 0 } } as any, page({ advertise: true }) as any, 30);
+  assert.deepEqual(ids(weak), []);
+});

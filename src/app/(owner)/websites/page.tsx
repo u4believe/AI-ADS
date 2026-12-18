@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { websiteChecksAction, websiteReportAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page, Pill, Stat } from '../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../web/server.ts';
+import { config } from '../../../core/openweb/config.ts';
 import { Steps } from '../../../web/components/websites.tsx';
 
 const VERDICT: Record<string, [string, 'good' | 'warn' | 'bad' | 'info']> = {
@@ -18,6 +19,11 @@ const PHASE: Record<string, string> = { before_payment: 'Before paying anything'
 const STATUS: Record<string, ['brand' | 'warn' | 'neutral', string]> = { pass: ['brand', 'done'], fail: ['warn', 'failed'], pending: ['neutral', 'to do'], not_applicable: ['neutral', 'n/a'] };
 const WHO: Record<string, string> = { craft: 'Craft', human: 'You', advertiser_platform: 'Your Google account' };
 const small = `${inputClass.replace('w-full ', '')} w-full py-2 text-sm`;
+/** Who the money goes to on each way of buying. Direct deals go to the website, booked through Craft when escrow is on. */
+const payTo = (r: { id: string; payee: string }, escrow: boolean) =>
+  r.payee === 'publisher' ? (escrow ? 'The website — booked through Craft, paid in stages as it delivers' : 'The website, directly (agree the terms in writing)')
+    : r.payee === 'dsp' ? 'The ad-buying platform (DSP) you buy through'
+      : r.id === 'walled_garden' ? 'The platform, from your own account' : 'Google, from your own Google Ads account';
 
 /** Advertising on open websites: paste a site, see whether to buy and how, and record what you found out. */
 export default async function Websites({ searchParams }: { searchParams: Promise<{ report?: string; error?: string; ok?: string }> }) {
@@ -79,17 +85,18 @@ export default async function Websites({ searchParams }: { searchParams: Promise
 
           <Card className="overflow-x-auto">
             <h3 className="font-semibold text-white">Ways to buy it</h3>
-            <p className="text-sm text-muted">Safest first. On Google, Meta, TikTok and YouTube you pay the platform directly from your own account.</p>
-            <table className="mt-3 w-full min-w-[720px] text-left text-sm">
-              <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Route</th><th className="py-2 pr-3 font-medium">Price</th><th className="py-2 pr-3 font-medium">Minimum</th><th className="py-2 pr-3 font-medium">Live in</th><th className="py-2 font-medium">Fraud exposure</th></tr></thead>
+            <p className="text-sm text-muted">Only the ways this site accepts, from its own ads.txt and pages. Safest first.</p>
+            <table className="mt-3 w-full min-w-[880px] text-left text-sm">
+              <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Route</th><th className="py-2 pr-3 font-medium">You pay</th><th className="py-2 pr-3 font-medium">Price</th><th className="py-2 pr-3 font-medium">Minimum</th><th className="py-2 pr-3 font-medium">Live in</th><th className="py-2 font-medium">Fraud exposure</th></tr></thead>
               <tbody className="divide-y divide-line">
+                {a.availableRoutes.length === 0 && <tr><td colSpan={6} className="py-3 text-muted">This site accepts no way of buying its space that Craft can find.</td></tr>}
                 {a.availableRoutes.map((x: any) => (
-                  <tr key={x.id}><td className="py-2 pr-3 text-white">{x.label}<div className="text-xs text-muted">{x.notes}</div></td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
+                  <tr key={x.id}><td className="py-2 pr-3 text-white">{x.label}<div className="text-xs text-muted">{x.notes}</div></td><td className="py-2 pr-3 text-zinc-300">{payTo(x, config.escrowEnabled)}</td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
                 ))}
               </tbody>
             </table>
             {a.blockedRoutes.length > 0 && (
-              <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted">Why other routes are not available ({a.blockedRoutes.length})</summary>
+              <details className="mt-3 text-sm"><summary className="cursor-pointer text-muted">Ways this site does not accept, and why ({a.blockedRoutes.length})</summary>
                 <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">{a.blockedRoutes.map((b: any) => <li key={b.route}>{b.route.replace(/_/g, ' ')}: {b.why}</li>)}</ul>
               </details>
             )}

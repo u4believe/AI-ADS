@@ -5,7 +5,7 @@ import { requireOwner } from '../../web/server.ts';
 
 const NAV = [
   { href: '/dashboard', label: 'Dashboard' },
-  { href: '/interview', label: 'Your business' },
+  { href: '/interview?review=1', label: 'Your business' },
   { href: '/ad-account', label: 'Ad account' },
   { href: '/websites', label: 'Websites' },
   { href: '/publish-guide', label: 'Publish guide' },

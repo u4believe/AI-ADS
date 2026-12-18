@@ -297,14 +297,19 @@ export function deriveRoutes(
     return { available, blocked };
   }
 
+  // Only the ways this site itself accepts, from its own records: its ads.txt (who may sell its space) and its pages
+  // (ad tech running, an advertise page or media kit). Platforms that never sell this site's space (Meta, TikTok,
+  // YouTube; Google audience targeting, which buys people across many sites) are not ways to buy it.
   const hasGoogleSeller = adstxt.sellers.some(
     (s) => s.sellerDomain === "google.com" || s.sellerDomain === "doubleclick.net",
   );
   const hasGoogleTech = page.detected.some((d) => d.id === "gam" || d.id === "adsense");
   const exchanges = adstxt.sellers.filter((s) => s.recognisedExchange);
+  const directExchangeLines = exchanges.some((s) => s.relationship === "DIRECT");
+  const sellsItself = Boolean(page.commerce.advertisePageUrl || page.commerce.mediaKitUrl);
 
   if (hasGoogleSeller || hasGoogleTech) {
-    available.push(ROUTES.google_ads_placement, ROUTES.google_ads_audience);
+    available.push(ROUTES.google_ads_placement);
   } else {
     blocked.push({
       route: "google_ads_placement",
@@ -314,8 +319,6 @@ export function deriveRoutes(
 
   if (exchanges.length > 0) {
     available.push(ROUTES.dsp_open_exchange);
-    available.push(ROUTES.pmp_deal);
-    if (adstxt.counts.direct > 0) available.push(ROUTES.programmatic_guaranteed);
   } else {
     blocked.push({
       route: "dsp_open_exchange",
@@ -323,26 +326,42 @@ export function deriveRoutes(
     });
   }
 
-  if (bucket === "direct_only" || page.commerce.advertisePageUrl) {
+  // A private or guaranteed deal needs the site to agree one: it must sell through an exchange as the direct seller
+  // and show that it sells its own space.
+  if (directExchangeLines && sellsItself) {
+    available.push(ROUTES.pmp_deal, ROUTES.programmatic_guaranteed);
+  } else if (exchanges.length > 0) {
+    for (const id of ["pmp_deal", "programmatic_guaranteed"] as RouteId[]) {
+      blocked.push({
+        route: id,
+        why: directExchangeLines
+          ? "A deal needs the site to agree one, and it shows no sign of selling its own space (no advertise page or media kit)."
+          : "The site is only resold through exchanges (no DIRECT line in ads.txt), so there is no seller of its own to agree a deal with.",
+      });
+    }
+  }
+
+  if (bucket === "direct_only" || sellsItself) {
     const route = qualityScore >= 60 ? ROUTES.direct_established : ROUTES.direct_small;
     available.push(route);
-    available.push(ROUTES.sponsored_content);
+    if (sellsItself) available.push(ROUTES.sponsored_content);
+    else blocked.push({ route: "sponsored_content", why: "No advertise page or media kit found, so there is no sign the site sells sponsored articles. Ask the owner." });
+  } else {
+    blocked.push({ route: "direct_small", why: "No sign the site sells its own space (no advertise page or media kit); it sells through ad exchanges." });
   }
 
   if (qualityScore < config.minDirectQualityScore) {
     const directIds: RouteId[] = ["direct_small", "direct_established", "sponsored_content"];
     for (const id of directIds) {
       const idx = available.findIndex((r) => r.id === id);
-      if (idx >= 0) available.splice(idx, 1);
+      if (idx < 0) continue;
+      available.splice(idx, 1);
       blocked.push({
         route: id,
         why: `Quality score ${qualityScore} is below the direct-booking floor of ${config.minDirectQualityScore}. Craft will not route money to this publisher.`,
       });
     }
   }
-
-  // Always worth stating as the comparator.
-  available.push(ROUTES.walled_garden);
 
   const seen = new Set<RouteId>();
   const deduped = available.filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
