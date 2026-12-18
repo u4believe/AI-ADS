@@ -135,7 +135,9 @@ export async function saveAnswerAction(form: FormData) {
   const out = await asOwner(s, 'save_interview_answer', { question, answer: str(form, 'answer') });
   if (!out.ok) back(`/interview?q=${question}`, out.message.replace(/^Invalid input for save_interview_answer — answer: /, ''));
   revalidatePath('/interview');
-  redirect(str(form, 'next') || '/interview');
+  // Only ever on to another interview page: never to an address supplied from outside the form.
+  const next = str(form, 'next');
+  redirect(/^\/interview(\?[\w=&%-]*)?$/.test(next) ? next : '/interview');
 }
 
 // ---- Campaigns ---------------------------------------------------------------

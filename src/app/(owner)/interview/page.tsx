@@ -32,7 +32,6 @@ export default async function Interview({ searchParams }: { searchParams: Promis
     );
     return (
       <Page title="Your business" lead="Everything you told us. Change any answer — new campaigns use the latest.">
-        {next}
         <Card>
           <dl className="divide-y divide-line">
             {questions.map((x) => (
@@ -52,7 +51,8 @@ export default async function Interview({ searchParams }: { searchParams: Promis
   }
 
   const index = questions.findIndex((x) => x.key === current.key);
-  const nextUnanswered = questions.find((x, i) => i > index && !(x.key in profile));
+  // The next question in order, answered or not: "Save and continue" and "Skip" both go there.
+  const nextQuestion = questions[index + 1];
   const value = current.key in profile ? String(profile[current.key]) : '';
   return (
     <Page title="Your business">
@@ -63,7 +63,8 @@ export default async function Interview({ searchParams }: { searchParams: Promis
       <Card>
         <form action={saveAnswerAction} className="space-y-5">
           <input type="hidden" name="question" value={current.key} />
-          <input type="hidden" name="next" value={q ? '/interview?review=1' : nextUnanswered ? `/interview?q=${nextUnanswered.key}` : '/interview'} />
+          {/* After the last question: on to the margin check if the required answers are in, otherwise back to the first gap. */}
+          <input type="hidden" name="next" value={nextQuestion ? `/interview?q=${nextQuestion.key}` : '/interview'} />
           <div>
             <p className="text-sm text-muted">Question {index + 1} of {questions.length}</p>
             <h2 className="mt-1 text-xl font-semibold">{current.ask}</h2>
@@ -93,8 +94,8 @@ export default async function Interview({ searchParams }: { searchParams: Promis
             </div>
           )}
           <div className="flex flex-wrap items-center gap-3">
-            <Button type="submit">{nextUnanswered || q ? 'Save and continue' : 'Save'}</Button>
-            {!current.required && nextUnanswered && !q && <Link href={`/interview?q=${nextUnanswered.key}`} className="text-sm text-muted hover:text-ink">Skip this one</Link>}
+            <Button type="submit">{nextQuestion ? 'Save and continue' : 'Save and finish'}</Button>
+            {nextQuestion && <ButtonLink href={`/interview?q=${nextQuestion.key}`} variant="secondary">Skip</ButtonLink>}
             <Link href="/interview?review=1" className="ml-auto text-sm text-muted hover:text-ink">See all answers</Link>
           </div>
         </form>
