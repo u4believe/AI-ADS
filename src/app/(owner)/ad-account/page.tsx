@@ -9,9 +9,16 @@ function FacebookConnect() {
   const on = facebookConnectEnabled();
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line p-4">
-      <button disabled={!on} className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white disabled:opacity-40">Connect with Facebook</button>
-      <span className="text-sm text-muted">{on ? 'Testers only for now.' : 'Coming soon: connect your account and we will check these steps for you.'}</span>
+      <button disabled={!on} className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white disabled:opacity-40">Connect your Meta account</button>
+      <span className="text-sm text-muted">{on ? 'Testers only for now.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>
     </div>
+  );
+}
+
+/** TikTok and YouTube use their own ad accounts; their set-up is in the publish guide. */
+function OtherPlatforms() {
+  return (
+    <Notice>This page is your <strong>Meta</strong> ad account: one account runs your ads on Facebook and Instagram. Advertising on TikTok or YouTube too? They use their own accounts — <Link href="/publish-guide" className="underline">the set-up steps are in the publish guide</Link>.</Notice>
   );
 }
 
@@ -23,6 +30,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
   if (!state.setup_path || change) {
     return (
       <Page title="Your ad account" lead="Your ads run from an ad account in your own name, paid with your own card. We guide you; you stay in control.">
+        <OtherPlatforms />
         <div className="grid gap-4 sm:grid-cols-2">
           {([['new_account', 'I don\'t have an ad account', 'We walk you through creating one on Meta, step by step. About 15 minutes.'],
             ['existing_account', 'I already have an ad account', 'Paste its ID and you can go straight to publishing.']] as const).map(([path, title, body]) => (
@@ -44,6 +52,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
     return (
       <Page title="Your ad account" lead="Paste your ad account ID from Meta Ads Manager.">
         <ErrorFromQuery error={error} />
+        <OtherPlatforms />
         {state.ad_account_id && <Notice tone="good">Saved: {state.ad_account_id}{state.payment_method_ticked ? ', with a payment method.' : '. Add a payment method on Meta before you publish.'}</Notice>}
         <Card>
           <form action={saveAdAccountIdAction} className="space-y-4">

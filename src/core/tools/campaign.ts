@@ -7,7 +7,7 @@ import { defineTool, Refusal, type ToolContext } from '../gate.ts';
 import { checkSimilarity, NEAR_COPY, similarity, type SimilarityResult } from '../similarity.ts';
 import { textToPdf } from '../pdf.ts';
 import { profileOf, missingRequired } from './business.ts';
-import { marginCheck } from '../interview.ts';
+import { adPlatformsFor, marginCheck } from '../interview.ts';
 import { checkPolicy } from '../content.ts';
 
 const id = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
@@ -16,6 +16,25 @@ const slug = (what: string) =>
   z.string().trim().toLowerCase().regex(/^[a-z0-9_]{2,40}$/, `${what} must be a short lowercase label like "pidgin" or "question_hook"`);
 
 export const PLATFORMS = ['facebook', 'instagram', 'tiktok', 'youtube'] as const;
+
+/**
+ * Each platform's own fields, with the limits from its help pages (checked December 2026):
+ *   TikTok (ads.tiktok.com/help, "TikTok Auction In-Feed Ads"): the display name shows at most 20 characters; a
+ *     non-Spark caption takes no clickable links, @mentions or hashtags.
+ *   YouTube (support.google.com/google-ads/answer/17141078, Demand Gen video ads): at least 3 headlines of up to 40
+ *     characters, 3 long headlines and 3 descriptions of up to 90, and a business name of up to 25.
+ */
+export const TikTokExtras = z.object({
+  display_name: z.string().trim().min(1).max(20).describe('The account name shown on the ad: at most 20 characters.'),
+  spark_ads: z.string().trim().max(400).describe('Whether to run this as a Spark Ad (boosting a post from the owner\'s own TikTok account) and why, in one or two sentences.'),
+});
+export const YouTubeExtras = z.object({
+  format: z.enum(['skippable_in_stream', 'shorts', 'in_feed']).describe('skippable_in_stream: plays before videos, skip after 5 seconds, 16:9. shorts: vertical 9:16, under 60 seconds. in_feed: a thumbnail and text in search and recommendations.'),
+  headlines: z.array(z.string().trim().min(1).max(40)).min(3).max(5),
+  long_headlines: z.array(z.string().trim().min(1).max(90)).min(3).max(5),
+  descriptions: z.array(z.string().trim().min(1).max(90)).min(3).max(5),
+  business_name: z.string().trim().min(1).max(25),
+});
 export const BEST_HOOKS = 10;
 /** Build step 9: each hook is under 12 words. */
 export const MAX_HOOK_WORDS = 11;
@@ -417,6 +436,8 @@ export const campaignTools = [
           on_screen: z.string().trim().max(300).describe('Text or action on screen.'),
         })).min(1).max(20).describe('The video, second by second. The first line is the hook.'),
         shot_list: z.array(z.string().trim().max(300)).min(1).max(30).describe('Every shot to film, in order, specific enough that an editor needs to ask nothing.'),
+        tiktok: TikTokExtras.optional().describe('TikTok ads only.'),
+        youtube: YouTubeExtras.optional().describe('YouTube ads only.'),
       })).min(1).max(60),
     }),
     async run(ctx, { campaign_id, ads }) {
@@ -425,12 +446,29 @@ export const campaignTools = [
       if (!starred.size) throw new Refusal(`Ad text cannot be saved yet: the owner has not starred any hooks. The campaign is at the "${c.stage}" stage. ${c.next_step}`);
       const notStarred = [...new Set(ads.map((a) => a.hook_id).filter((h) => !starred.has(h)))];
       if (notStarred.length) throw new Refusal(`These hooks were not starred by the owner: ${notStarred.join(', ')}. Write ads only for: ${[...starred].join(', ')}.`);
-      const missing = [...starred].flatMap((h) => PLATFORMS.filter((p) => !ads.some((a) => a.hook_id === h && a.platform === p)).map((p) => `${h} on ${p}`));
-      if (missing.length) throw new Refusal(`Every starred hook needs a version for each platform (${PLATFORMS.join(', ')}). Missing: ${missing.join(', ')}.`);
+      // The platforms the owner chose to advertise on (all of them if they have not said).
+      const platforms = adPlatformsFor((await profileOf(ctx)).ad_platforms);
+      const missing = [...starred].flatMap((h) => platforms.filter((p) => !ads.some((a) => a.hook_id === h && a.platform === p)).map((p) => `${h} on ${p}`));
+      if (missing.length) throw new Refusal(`Every starred hook needs a version for each platform the owner chose (${platforms.join(', ')}). Missing: ${missing.join(', ')}.`);
+      const extra = ads.filter((a) => !(platforms as string[]).includes(a.platform)).map((a) => a.platform);
+      if (extra.length) throw new Refusal(`The owner does not advertise on ${[...new Set(extra)].join(', ')}. Write only for: ${platforms.join(', ')}.`);
+      // Each platform's own rules.
+      const problems = ads.flatMap((a) => {
+        const at = `${a.hook_id} on ${a.platform}`;
+        if (a.platform === 'tiktok') {
+          if (!a.tiktok) return [`${at}: give the TikTok fields (display_name, spark_ads).`];
+          if (/https?:\/\/|www\.|[@#]/i.test(a.primary_text)) return [`${at}: a TikTok caption cannot hold links, @mentions or hashtags.`];
+          if (/swipe up/i.test(`${a.primary_text} ${a.video_script.map((l) => `${l.spoken} ${l.on_screen}`).join(' ')}`)) return [`${at}: TikTok rejects ads that tell people to "swipe up"; say what to tap instead.`];
+        }
+        if (a.platform === 'youtube' && !a.youtube) return [`${at}: give the YouTube fields (format, headlines, long_headlines, descriptions, business_name).`];
+        return [];
+      });
+      if (problems.length) throw new Refusal(problems.join(' '));
       // The compliance check runs on every ad. Flags are kept with the ad and shown to the owner.
       const checked = ads.map((a) => ({
         ...a,
-        policy_flags: checkPolicy([a.primary_text, a.headline ?? '', ...a.video_script.map((l) => `${l.spoken} ${l.on_screen}`)].join('\n')),
+        policy_flags: checkPolicy([a.primary_text, a.headline ?? '', ...a.video_script.map((l) => `${l.spoken} ${l.on_screen}`),
+          ...(a.youtube ? [...a.youtube.headlines, ...a.youtube.long_headlines, ...a.youtube.descriptions] : [])].join('\n'), a.platform),
       }));
       await ctx.q.run('UPDATE campaigns SET copy_and_briefs = ?::jsonb WHERE id = ? AND client_id = ?', [JSON.stringify({ ads: checked }), campaign_id, ctx.caller.clientId]);
       return { ads_saved: ads.length, ads_with_policy_flags: checked.filter((a) => a.policy_flags.length).length, stage: c.tracking_plan ? 'complete' : 'tracking_plan', next_step: c.tracking_plan ? STAGE_NEXT.complete : STAGE_NEXT.tracking_plan };
@@ -446,13 +484,18 @@ export const campaignTools = [
     input: z.object({
       campaign_id: CAMPAIGN_ID,
       plan: z.object({
-        converts_where: z.string().trim().max(40).describe('Where this business converts, from the interview: whatsapp, instagram_dm, website, phone_call, walk_in or lead_form.'),
+        converts_where: z.string().trim().max(40).describe('The main place this business converts, the one the ads send people to: whatsapp, instagram_dm, facebook_messenger, website, phone_call, walk_in or lead_form.'),
         conversion: z.string().trim().min(5).max(500).describe('What counts as a result for this campaign, e.g. "a WhatsApp conversation started".'),
         objective: z.string().trim().max(200).describe('The Ads Manager objective and conversion location to choose.'),
         steps: z.array(z.string().trim().min(3).max(500)).min(1).max(20).describe('What the owner must set up, in order, in plain language.'),
         link_tags: z.string().trim().max(500).optional().describe('The tags to add to ad links, if the business has a website.'),
         record_sales: z.string().trim().max(1500).describe('How the owner records which chats or visits became sales, e.g. a WhatsApp label per ad.'),
         how_to_read_results: z.string().trim().max(1500).describe('Which numbers to look at, after how many days, and what a good cost per customer is given the margin.'),
+        other_platforms: z.array(z.object({
+          platform: z.enum(['tiktok', 'youtube']),
+          objective: z.string().trim().max(200).describe('The objective or campaign type to choose there.'),
+          steps: z.array(z.string().trim().min(3).max(500)).min(1).max(15).describe('Tracking set-up on that platform, in order.'),
+        })).max(2).optional().describe('Tracking on TikTok and YouTube, for owners who advertise there. The fields above are for Meta.'),
       }),
     }),
     async run(ctx, { campaign_id, plan }) {

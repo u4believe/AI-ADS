@@ -1,5 +1,5 @@
 {
-  "note": "STARTER DRAFT. These are common reasons Meta rejects ads, written as patterns the server can check. They are not Meta's policy text. Replace and extend from Meta's Advertising Standards and from your own rejected ads. Edit this one file: check_ad_policy and the Policy rules resource both read it.",
+  "note": "STARTER DRAFT. Common reasons ads are rejected, written as patterns the server can check. They are not Meta's, TikTok's or Google's policy text. A rule with \"platforms\" applies only there; without it, everywhere. TikTok rules are based on TikTok's ad policy pages (misleading and false content; weight management; ad review checklist), checked December 2026. Replace and extend from each platform's policies and your own rejected ads. Edit this one file: check_ad_policy and the Policy rules resource both read it.",
   "rules": [
     {
       "id": "guaranteed_results",
@@ -25,7 +25,7 @@
     {
       "id": "before_after",
       "pattern": "\\b(before (and|&|\\/) after|lose \\d+\\s?(kg|kilos?|lbs?|pounds?|sizes?) in \\d+)\\b",
-      "reason": "Before-and-after framing or a specific weight-loss promise. Meta rejects these for health and body products.",
+      "reason": "Before-and-after framing or a specific weight-loss promise. Meta rejects these for health and body products; TikTok bans before-and-after results that give a false impression of what a product does.",
       "example": "Lose 10kg in 2 weeks — see the before and after",
       "suggestion": "Show the product in use and the routine, not a body transformation or a number."
     },
@@ -37,10 +37,10 @@
       "suggestion": "Describe the skill or service being sold and avoid stating what the buyer will earn."
     },
     {
-      "id": "meta_endorsement",
-      "pattern": "\\b(facebook|instagram|meta|whatsapp)[- ]?(approved|certified|verified|endorsed|recommended|official partner)\\b",
-      "reason": "Implies Meta endorses the business. Meta rejects ads that suggest a partnership or endorsement.",
-      "example": "Instagram-approved vendor",
+      "id": "platform_endorsement",
+      "pattern": "\\b(facebook|instagram|meta|whatsapp|tiktok|youtube|google)[- ]?(approved|certified|verified|endorsed|recommended|official partner)\\b",
+      "reason": "Implies the platform endorses the business. Meta, TikTok and Google reject ads that suggest a partnership or endorsement.",
+      "example": "TikTok-approved vendor",
       "suggestion": "Remove the endorsement wording."
     },
     {
@@ -56,6 +56,39 @@
       "reason": "Mentions a product category Meta restricts or bans (gambling, some financial products, adult health, weight-loss supplements). These need prior authorisation or cannot run.",
       "example": "Sure odds betting tips every day",
       "suggestion": "Check whether this business category is allowed to advertise on Meta at all before writing more."
+    },
+    {
+      "id": "tiktok_swipe_up",
+      "platforms": [
+        "tiktok"
+      ],
+      "pattern": "\\b(swipe up|swipe right|click the link in (my|our) bio|link in bio)\\b",
+      "reason": "Tells people to do something the TikTok ad does not support. TikTok's ad review rejects instructions such as swiping up.",
+      "example": "Swipe up to order now!",
+      "suggestion": "Say what to tap: \"Tap the button below to message us.\""
+    },
+    {
+      "id": "weight_without_effort",
+      "platforms": [
+        "tiktok",
+        "youtube",
+        "facebook",
+        "instagram"
+      ],
+      "pattern": "\\b(without (diet|dieting|exercise|gym)|no (diet|exercise|gym) needed|burn fat (fast|while you sleep))\\b",
+      "reason": "Claims a product alone causes weight loss or muscle gain. TikTok's weight-management policy forbids it, and Meta rejects it too.",
+      "example": "Lose belly fat without exercise",
+      "suggestion": "Describe the product honestly and pair it with a routine; never promise a body result."
+    },
+    {
+      "id": "ai_content_undisclosed",
+      "platforms": [
+        "tiktok"
+      ],
+      "pattern": "\\b(ai[- ]generated|made with ai|deepfake|ai avatar)\\b",
+      "reason": "AI-made people or scenes. TikTok allows them only with an AI-generated label or a clear disclaimer; undisclosed AI content is rejected.",
+      "example": "Our AI avatar explains the course",
+      "suggestion": "Turn on TikTok's AI-generated content label when you upload, or film a real person."
     }
   ]
 }

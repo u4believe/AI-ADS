@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
-import { questionsFor } from '../../../core/interview.ts';
+import { answerLabel, multiValues, questionsFor } from '../../../core/interview.ts';
 import { saveAnswerAction } from '../../../web/actions.ts';
 import { DictateButton } from '../../../web/components/client.tsx';
 import { Button, ButtonLink, Card, ErrorFromQuery, inputClass, Page } from '../../../web/components/ui.tsx';
@@ -38,7 +38,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
               <div key={x.key} className="flex flex-wrap items-start justify-between gap-2 py-3">
                 <div className="min-w-0 flex-1">
                   <dt className="text-sm text-muted">{x.ask}</dt>
-                  <dd className="mt-0.5 whitespace-pre-wrap">{x.key in profile ? (x.choices?.find((c) => c.value === profile[x.key])?.label ?? String(profile[x.key])) : <span className="text-muted">Not answered</span>}</dd>
+                  <dd className="mt-0.5 whitespace-pre-wrap">{x.key in profile ? answerLabel(x, profile[x.key]) : <span className="text-muted">Not answered</span>}</dd>
                 </div>
                 <Link href={`/interview?q=${x.key}`} className="text-sm font-medium text-brand hover:underline">Change</Link>
               </div>
@@ -70,7 +70,17 @@ export default async function Interview({ searchParams }: { searchParams: Promis
             <h2 className="mt-1 text-xl font-semibold">{current.ask}</h2>
             {current.hint && <p className="mt-1 text-sm text-muted">{current.hint}</p>}
           </div>
-          {current.kind === 'choice' ? (
+          {current.kind === 'multi_choice' ? (
+            <fieldset className="space-y-2">
+              <legend className="mb-1 text-sm text-muted">Choose all that apply.</legend>
+              {current.choices!.map((c) => (
+                <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
+                  <input type="checkbox" name="answer" value={c.value} defaultChecked={multiValues(value).includes(c.value)} className="accent-[var(--color-brand)]" />
+                  <span>{c.label}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : current.kind === 'choice' ? (
             <fieldset className="space-y-2">
               <legend className="sr-only">{current.ask}</legend>
               {current.choices!.map((c) => (

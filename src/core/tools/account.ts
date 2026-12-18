@@ -9,11 +9,14 @@ export const accountTools = [
     group: 'compliance_account',
     changes: false,
     description:
-      'Checks ad text for claims Meta is likely to reject (guaranteed results, health cures, income promises, speaking to personal attributes, and so on) and gives the reason and a fix for each. Run it on hooks and ad text before they are saved. A clean result means no known rule matched — it is not a guarantee Meta will approve the ad.',
-    input: z.object({ texts: z.array(z.string().trim().min(1).max(3000)).min(1).max(20).describe('The pieces of ad text to check.') }),
-    async run(_ctx, { texts }) {
+      'Checks ad text for claims the platforms are likely to reject (guaranteed results, health cures, income promises, speaking to personal attributes, before-and-after, TikTok-only rules such as "swipe up"…) and gives the reason and a fix for each. Give the platform to apply its own rules too. Run it on hooks and ad text before they are saved. A clean result means no known rule matched — it is not a guarantee the platform will approve the ad.',
+    input: z.object({
+      texts: z.array(z.string().trim().min(1).max(3000)).min(1).max(20).describe('The pieces of ad text to check.'),
+      platform: z.enum(['facebook', 'instagram', 'tiktok', 'youtube']).optional().describe('Apply this platform\'s own rules as well as the general ones. Without it, every rule is checked.'),
+    }),
+    async run(_ctx, { texts, platform }) {
       const results = texts.map((text) => {
-        const flags = checkPolicy(text);
+        const flags = checkPolicy(text, platform);
         return { text, verdict: flags.length ? 'likely_rejected' : 'no_known_issue', flags };
       });
       return { results };

@@ -14,6 +14,8 @@ export interface PolicyRule {
   reason: string;
   example: string;
   suggestion: string;
+  /** Only these platforms (facebook, instagram, tiktok, youtube); every platform when absent. */
+  platforms?: string[];
 }
 
 export function policyRules(): { note: string; rules: PolicyRule[] } {
@@ -23,7 +25,7 @@ export function policyRules(): { note: string; rules: PolicyRule[] } {
 export function policyRulesMarkdown(): string {
   const { note, rules } = policyRules();
   const body = rules
-    .map((r) => `## ${r.id}\n\n${r.reason}\n\n- Rejected example: "${r.example}"\n- Do this instead: ${r.suggestion}`)
+    .map((r) => `## ${r.id}${r.platforms ? ` (${r.platforms.join(', ')})` : ''}\n\n${r.reason}\n\n- Rejected example: "${r.example}"\n- Do this instead: ${r.suggestion}`)
     .join('\n\n');
   return `# Policy rules\n\n> ${note}\n\n${body}\n`;
 }
@@ -35,9 +37,10 @@ export interface PolicyFlag {
   suggestion: string;
 }
 
-export function checkPolicy(text: string): PolicyFlag[] {
+export function checkPolicy(text: string, platform?: string): PolicyFlag[] {
   const flags: PolicyFlag[] = [];
   for (const rule of policyRules().rules) {
+    if (platform && rule.platforms && !rule.platforms.includes(platform)) continue;
     const m = new RegExp(rule.pattern, 'i').exec(text);
     if (m) flags.push({ rule_id: rule.id, matched: m[0], reason: rule.reason, suggestion: rule.suggestion });
   }

@@ -50,3 +50,34 @@ test('a site lists only the ways of buying it accepts, from its own ads.txt and 
   const weak = deriveRoutes('direct_only', { sellers: [], counts: { direct: 0 } } as any, page({ advertise: true }) as any, 30);
   assert.deepEqual(ids(weak), []);
 });
+
+test('where customers buy: several places at once, saved in list order; unknown places refused; benchmarks use them all', async () => {
+  const { kindForConvertsWhere } = await import('../src/core/adresults/benchmarks.ts');
+  const { answerLabel, QUESTIONS } = await import('../src/core/interview.ts');
+  const { refused } = await import('./helpers.ts');
+  const saved = await ok(p, as('owner_ui'), 'save_interview_answer', { question: 'converts_where', answer: 'website,tiktok,whatsapp' });
+  assert.equal(saved.saved.answer, 'whatsapp,tiktok,website', 'kept in the order the choices are listed');
+  assert.match(await refused(p, as('owner_ui'), 'save_interview_answer', { question: 'converts_where', answer: 'whatsapp,carrier_pigeon' }), /Unknown choice: carrier_pigeon/);
+  // A single answer, as stored before, still works.
+  assert.equal((await ok(p, as('owner_ui'), 'save_interview_answer', { question: 'converts_where', answer: 'whatsapp' })).saved.answer, 'whatsapp');
+
+  assert.deepEqual(kindForConvertsWhere('whatsapp'), ['message', 'purchase', 'lead']);
+  assert.deepEqual(kindForConvertsWhere('website,lead_form'), ['purchase', 'checkout', 'lead', 'booking']);
+  const q = QUESTIONS.find((x) => x.key === 'converts_where')!;
+  assert.equal(answerLabel(q, 'whatsapp,facebook_messenger'), 'They message me on WhatsApp · They message my Facebook page (Messenger)');
+});
+
+test('ads for the platforms the owner chose, each in its own format and checked against its own rules', async () => {
+  const { adPlatformsFor } = await import('../src/core/interview.ts');
+  const { checkPolicy } = await import('../src/core/content.ts');
+  assert.deepEqual(adPlatformsFor(undefined), ['facebook', 'instagram', 'tiktok', 'youtube'], 'unanswered: every platform, as before');
+  assert.deepEqual(adPlatformsFor('meta'), ['facebook', 'instagram'], 'Meta means Facebook and Instagram');
+  assert.deepEqual(adPlatformsFor('tiktok,youtube'), ['tiktok', 'youtube']);
+  assert.equal((await ok(p, as('owner_ui'), 'save_interview_answer', { question: 'ad_platforms', answer: 'youtube,meta' })).saved.answer, 'meta,youtube');
+
+  // TikTok-only rules apply only to TikTok; the general ones everywhere.
+  assert.ok(checkPolicy('Swipe up to order!', 'tiktok').some((f) => f.rule_id === 'tiktok_swipe_up'));
+  assert.ok(!checkPolicy('Swipe up to order!', 'facebook').some((f) => f.rule_id === 'tiktok_swipe_up'));
+  assert.ok(checkPolicy('Lose belly fat without exercise', 'youtube').some((f) => f.rule_id === 'weight_without_effort'));
+  assert.ok(checkPolicy('TikTok-approved vendor', 'tiktok').some((f) => f.rule_id === 'platform_endorsement'));
+});

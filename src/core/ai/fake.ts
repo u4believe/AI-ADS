@@ -86,16 +86,31 @@ export function fakeProvider(opts: {
           };
           break;
         }
-        case 'copy':
+        case 'copy': {
+          // Only the platforms the request names (the owner's choice), each with its own fields.
+          const platforms = (() => {
+            const m = /PLATFORMS TO WRITE FOR[^\n]*\n(\[[^\]]*\])/.exec(req.user);
+            try { return m ? (JSON.parse(m[1]) as string[]) : ['facebook', 'instagram', 'tiktok', 'youtube']; } catch { return ['facebook', 'instagram', 'tiktok', 'youtube']; }
+          })();
           output = {
-            ads: ids(req.user, 'hk', 'STARRED HOOKS').flatMap((hook_id) => ['facebook', 'instagram', 'tiktok', 'youtube'].map((platform) => ({
-              hook_id, platform, primary_text: 'Handmade leather totes, delivered in Lagos in 2 days. Send us a WhatsApp message.', headline: 'Built for the office',
-              call_to_action: 'Send WhatsApp message', video_script: [{ time: '0-3s', spoken: 'The hook', on_screen: 'Bag on a desk' }], shot_list: ['Close-up of the stitching'],
+            ads: ids(req.user, 'hk', 'STARRED HOOKS').flatMap((hook_id) => platforms.map((platform) => ({
+              hook_id, platform,
+              primary_text: platform === 'tiktok' ? 'Handmade leather totes, delivered in Lagos in 2 days. Tap to message us.' : 'Handmade leather totes, delivered in Lagos in 2 days. Send us a WhatsApp message.',
+              headline: 'Built for the office', call_to_action: 'Send WhatsApp message',
+              video_script: [{ time: '0-3s', spoken: 'The hook', on_screen: 'Bag on a desk' }], shot_list: ['Close-up of the stitching'],
+              tiktok: platform === 'tiktok' ? { display_name: 'Kemi Leather', spark_ads: 'Yes: boost the owner\'s own post so likes stay on their account.' } : null,
+              youtube: platform === 'youtube' ? {
+                format: 'shorts', headlines: ['Totes for the office', 'Handmade in Lagos', 'Delivered in 2 days'],
+                long_headlines: ['Handmade leather totes for working women', 'Order on WhatsApp, delivered in Lagos', 'Built to carry a laptop every day'],
+                descriptions: ['Real leather, hand-stitched.', 'Delivery across Lagos in 2 days.', 'Message us on WhatsApp to order.'], business_name: 'Kemi Leather Works',
+              } : null,
             }))),
           };
           break;
+        }
         case 'tracking_plan':
-          output = { converts_where: 'whatsapp', conversion: 'A WhatsApp conversation started', objective: 'Engagement — Messaging apps (WhatsApp)', steps: ['Use click-to-WhatsApp ads'], link_tags: null, record_sales: 'Label each chat by ad', how_to_read_results: 'Wait 5 days' };
+          output = { converts_where: 'whatsapp', conversion: 'A WhatsApp conversation started', objective: 'Engagement — Messaging apps (WhatsApp)', steps: ['Use click-to-WhatsApp ads'], link_tags: null, record_sales: 'Label each chat by ad', how_to_read_results: 'Wait 5 days',
+            other_platforms: /"tiktok"/.test(req.user) ? [{ platform: 'tiktok', objective: 'Traffic to a page with a WhatsApp button', steps: ['Give each ad its own opening phrase'] }] : [] };
           break;
         default:
           output = {};

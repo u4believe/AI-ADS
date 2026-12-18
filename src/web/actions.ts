@@ -132,7 +132,10 @@ export async function updateCardAction() {
 export async function saveAnswerAction(form: FormData) {
   const s = await requireOwner();
   const question = str(form, 'question');
-  const out = await asOwner(s, 'save_interview_answer', { question, answer: str(form, 'answer') });
+  // Several boxes ticked (where customers buy) arrive as several values: saved together.
+  const answer = form.getAll('answer').map((v) => String(v).trim()).filter(Boolean).join(',');
+  if (!answer) back(`/interview?q=${question}`, 'Please answer before saving, or press Skip.');
+  const out = await asOwner(s, 'save_interview_answer', { question, answer });
   if (!out.ok) back(`/interview?q=${question}`, out.message.replace(/^Invalid input for save_interview_answer — answer: /, ''));
   revalidatePath('/interview');
   // Only ever on to another interview page: never to an address supplied from outside the form.

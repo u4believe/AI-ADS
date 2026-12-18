@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineTool, Refusal, type ToolContext } from '../gate.ts';
 import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
-import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor } from '../interview.ts';
+import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor, QUESTIONS } from '../interview.ts';
 
 export async function profileOf(ctx: Pick<ToolContext, 'q' | 'caller'>): Promise<Record<string, string | number>> {
   const rows = await ctx.q.all<{ question: string; answer: string }>('SELECT question, answer FROM interview_answers WHERE client_id = ?', [ctx.caller.clientId]);
@@ -34,7 +34,7 @@ export const businessTools = [
     group: 'business',
     changes: true,
     description:
-      'Saves one answer from the business interview, replacing any earlier answer to the same question. Use it only for something the owner actually said — never to store a guess. Money answers (price_ngn, cost_ngn, monthly_ad_budget_ngn) must be plain numbers in naira.',
+      'Saves one answer from the business interview, replacing any earlier answer to the same question. Use it only for something the owner actually said — never to store a guess. Money answers (price_ngn, cost_ngn, monthly_ad_budget_ngn) must be plain numbers in naira. converts_where takes every place customers buy, comma-separated (whatsapp, instagram_dm, facebook_messenger, tiktok, website, phone_call, walk_in, lead_form); ad_platforms every platform to advertise on (meta, tiktok, youtube).',
     input: z.object({
       question: z.enum(QUESTION_KEYS).describe('Which interview question this answers.'),
       answer: z.string().trim().min(1).max(2000).describe('The owner\'s answer. For money questions, digits only, e.g. "15000".'),
@@ -46,7 +46,15 @@ export const businessTools = [
         if (!Number.isFinite(n) || n < 0) throw new Refusal(`${question} must be a number in naira, e.g. "15000". Got "${answer}".`);
         value = String(n);
       }
-      if (question === 'business_type' || question === 'converts_where') {
+      const multi = QUESTIONS.find((x) => x.key === question && x.kind === 'multi_choice');
+      if (multi) {
+        const choices = multi.choices!.map((c) => c.value);
+        const chosen = answer.toLowerCase().split(/[,;\n]+/).map((v) => v.trim().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '')).filter(Boolean);
+        const unknown = chosen.filter((v) => !choices.includes(v));
+        if (!chosen.length) throw new Refusal('Choose at least one.');
+        if (unknown.length) throw new Refusal(`Unknown choice${unknown.length > 1 ? 's' : ''}: ${unknown.join(', ')}. Use: ${choices.join(', ')}.`);
+        value = choices.filter((v) => chosen.includes(v)).join(',');
+      } else if (question === 'business_type') {
         value = answer.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
         if (!value) throw new Refusal(`${question} must be a short label such as fashion_retail.`);
       }

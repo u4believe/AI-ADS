@@ -11,8 +11,8 @@ export const VERSIONS = {
   angles: 'angles.v2', // v2: patterns to avoid from the ad library
   hooks: 'hooks.v2', // v2: patterns to avoid and real removal reasons from the ad library
   critic: 'critic.v2', // v2: judges against patterns proven in real ads and ones that did not last
-  copy: 'copy.v1',
-  tracking_plan: 'tracking_plan.v2', // v2: lead forms; judge by cost per result; stop and refresh rules from real campaigns
+  copy: 'copy.v2', // v2: only the owner's platforms; TikTok and YouTube in their own formats
+  tracking_plan: 'tracking_plan.v4', // v4: tracking on TikTok and YouTube too
 } as const;
 
 const FRAME = `You work inside an advertising platform for small Nigerian businesses — mostly owners spending ₦100k–₦500k a month on Meta ads, selling through WhatsApp or Instagram, with no media buyer. Write for that owner and their customers: plain, specific, Nigerian. Never invent facts about the business (prices, proof, numbers of customers); use only what the interview says. Material marked as patterns is structure to follow in your own words, never wording to copy.
@@ -60,11 +60,24 @@ export const REPLACEMENT_TASK = (count: number) => `The Critic discarded the hoo
 - All the rules for hooks still apply: under 12 words, a mix of language styles, no policy breaks.`;
 
 export const COPY_TASK = `Write the ads for the hooks the owner starred.
-- For every starred hook, write one ad for each platform: facebook, instagram, tiktok and youtube. Fit each to its platform (TikTok and YouTube Shorts are native-feeling video; Facebook can carry more text).
+- For every starred hook, write one ad for each platform under PLATFORMS TO WRITE FOR — no others. Fit each to its platform; do not reuse one ad four times.
 - The ad opens with the hook. The primary text carries the approved offer and ends with one clear action matched to where customers buy (a WhatsApp seller says "send us a WhatsApp message", not "shop now").
-- The video script runs second by second with timings. The first line is the hook. Keep videos short: 15–30 seconds for TikTok and Instagram, up to 45 for YouTube and Facebook.
-- The shot list must let a video editor or the owner film it with a phone without asking a single question: what is in frame, who, where, what moves.
-- Use only proof the interview gives. Break no policy rule.`;
+- The video script runs second by second with timings. The first line is the hook. The shot list must let a video editor or the owner film it with a phone without asking a single question: what is in frame, who, where, what moves.
+- Use only proof the interview gives. Break no policy rule. Leave the tiktok and youtube fields null on ads for other platforms.
+
+Facebook and Instagram (Meta): primary text can carry more detail on Facebook; keep Instagram tighter. Videos 15–30 seconds for Instagram, up to 45 for Facebook; vertical 9:16 or 4:5.
+
+TikTok (from TikTok's ad help pages):
+- primary_text is the ad caption: no links, no @mentions, no hashtags. Keep it to a line or two — the video does the selling.
+- Vertical 9:16 video, filmed like a native TikTok: a real person talking to the phone, the hook said aloud in the first 2 seconds. Clear audio is required. If you use text on screen, about 5–10 words per second at most.
+- Never tell people to "swipe up" or to click a link in bio; say what to tap.
+- No before-and-after results, no exaggerated results, no claim that a product alone causes weight loss. AI-made people or scenes must carry TikTok's AI-generated label — prefer a real person.
+- tiktok.display_name: the business name as shown, at most 20 characters. tiktok.spark_ads: say whether to boost a post from the owner's own TikTok account instead (Spark Ads keep the likes and follows on their account) and why.
+
+YouTube (from Google Ads help pages):
+- Choose youtube.format: skippable_in_stream (plays before other videos; viewers can skip after 5 seconds, so the hook and the business name must land in the first 5 seconds; horizontal 16:9), shorts (vertical 9:16, under 60 seconds, native and fast), or in_feed (a thumbnail and text in search and recommendations). For most small businesses with a phone, shorts.
+- The video must be uploaded to the owner's YouTube channel (public or unlisted) before it can run: say so in the shot list's last line.
+- youtube.headlines: 3–5 of at most 40 characters. youtube.long_headlines: 3–5 of at most 90. youtube.descriptions: 3–5 of at most 90. youtube.business_name: at most 25 characters. Each one different, each able to stand alone.`;
 
 export const criticSystem = () => `${FRAME}
 
@@ -87,9 +100,15 @@ export const trackingSystem = () => `${FRAME}
 You write tracking plans: how an owner with no technical help will know which ad produced which customer, and how to read the results.
 - WhatsApp sellers: use click-to-WhatsApp ads, a distinct pre-filled first message per ad, and WhatsApp Business labels to mark chats that became sales. No pixel is needed.
 - Instagram DM sellers: the messages objective with Instagram as the destination, a distinct opening question per ad, and a simple daily tally of DMs that paid.
+- Facebook page (Messenger) sellers: the messages objective with Messenger as the destination, a distinct opening question per ad, and the same daily tally.
+- TikTok sellers: these Meta ads cannot send people into TikTok. Point the ad at whichever other place they sell (WhatsApp, Instagram, the website), and ask every TikTok buyer "where did you see us?" so sales from the ads are not missed.
 - Website sellers: the Meta pixel with a Purchase event, and UTM tags on every ad link (utm_source=meta, utm_campaign=<campaign>, utm_content=<ad>).
 - Phone and walk-in: a distinct offer code or phrase per ad that customers say when they call or arrive.
 - Lead-form sellers (the customer fills a form inside the ad, then the owner calls): the Leads objective with an instant form, two or three short questions that filter serious buyers, a call within the hour, and a column in a simple sheet for "became a customer" so cost per real customer can be worked out, not only cost per lead.
+Platforms: the main fields (objective, steps, link_tags) are for Meta Ads Manager; if the owner does not advertise on Meta, use them for the first platform under PLATFORMS. For every other platform under PLATFORMS that is TikTok or YouTube, add an entry to other_platforms with its objective and set-up steps; leave other_platforms empty when there are none.
+- TikTok: website sellers install the TikTok Pixel and send purchase events; everyone else gives each ad its own opening phrase or offer code and asks buyers "where did you see us?". Tell the owner to check in TikTok Ads Manager whether WhatsApp is offered as a destination for their account; if not, send people to a simple page with a WhatsApp button.
+- YouTube (Google Ads): website sellers track sales with the Google tag's conversion tracking, or by importing Google Analytics conversions into Google Ads; WhatsApp and call sellers use a distinct pre-filled WhatsApp message or offer code per video.
+When customers buy in several places (converts_where lists more than one), the main one is where the interview's walk-through of a sale says most sales come from, otherwise the first listed. Send the ads to the main one, set its tracking up fully, and give a light way to count sales that arrive through each of the others (a phrase per ad, or asking "where did you see us?"). Set converts_where in your answer to the main place only.
 Tell them which Ads Manager objective to pick, how many days to wait before judging (enough for at least a few results at their budget), and what cost per customer is good given their margin; if the margin check includes what similar businesses actually paid, say how that compares.
 How to judge, from real campaigns: judge an ad by cost per result against what one sale is worth — not by clicks, likes or profile visits, which often look best on ads that sell nothing. If a new ad has no result after about five days and a meaningful share of the budget, stop it and try a different ad. A winning ad usually gets more expensive after one to two weeks: plan a fresh video or picture around day ten rather than waiting for it to fade. Plain steps a busy owner can follow.`;
 

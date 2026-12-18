@@ -14,6 +14,9 @@ const hook = (angle_id: string, text: string, platform = 'instagram') => ({ text
 const allPlatforms = (hook_id: string) => ['facebook', 'instagram', 'tiktok', 'youtube'].map((platform) => ({
   hook_id, platform, primary_text: 'Handmade leather that keeps its shape. Message us to order.',
   video_script: [{ time: '0-3s', spoken: 'Hook', on_screen: 'Bag' }], shot_list: ['Close-up of the bag'],
+  ...(platform === 'tiktok' ? { tiktok: { display_name: 'Kemi Leather', spark_ads: 'No: no organic account yet.' } } : {}),
+  ...(platform === 'youtube' ? { youtube: { format: 'shorts', headlines: ['Totes for work', 'Handmade in Lagos', 'Delivered in 2 days'],
+    long_headlines: ['Handmade leather totes', 'Order on WhatsApp', 'Carries a laptop'], descriptions: ['Real leather.', 'Lagos delivery.', 'Message us.'], business_name: 'Kemi Leather' } } : {}),
 }));
 
 async function toApprovedAngles(pl: Platform, clientId = 'demo') {
@@ -78,6 +81,11 @@ test('full pipeline through the tools, stages enforced in order', async () => {
   assert.match(await refused(p, as('copywriter'), 'save_copy_and_briefs', { campaign_id, ads: allPlatforms(hook_ids[0]) }), /not starred any hooks/);
   await ok(p, as('owner_ui'), 'record_selection', { campaign_id, hook_id: hook_ids[0] });
   assert.match(await refused(p, as('copywriter'), 'save_copy_and_briefs', { campaign_id, ads: allPlatforms(hook_ids[0]).slice(0, 3) }), /Missing: .* on youtube/);
+  // Each platform's own rules: a TikTok caption takes no hashtags; a YouTube ad needs its YouTube fields.
+  const hashtag = allPlatforms(hook_ids[0]).map((a) => (a.platform === 'tiktok' ? { ...a, primary_text: 'Handmade leather #lagosfashion. Message us.' } : a));
+  assert.match(await refused(p, as('copywriter'), 'save_copy_and_briefs', { campaign_id, ads: hashtag }), /TikTok caption cannot hold links, @mentions or hashtags/);
+  const noYouTube = allPlatforms(hook_ids[0]).map(({ youtube, ...a }: any) => a);
+  assert.match(await refused(p, as('copywriter'), 'save_copy_and_briefs', { campaign_id, ads: noYouTube }), /give the YouTube fields/);
   const flagged = allPlatforms(hook_ids[0]).map((a, i) => (i === 0 ? { ...a, primary_text: 'Guaranteed to last forever. Message us.' } : a));
   const saved = await ok(p, as('copywriter'), 'save_copy_and_briefs', { campaign_id, ads: flagged });
   assert.equal(saved.ads_with_policy_flags, 1, 'the compliance check runs on every ad');

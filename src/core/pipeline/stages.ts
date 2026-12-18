@@ -11,7 +11,8 @@ import { z } from 'zod';
 import { CapReached, ModelRefusal, OutputMismatch, type Gateway } from '../ai/gateway.ts';
 import { Refusal, runTool, type Platform, type Role } from '../gate.ts';
 import { TOOLS } from '../tools/index.ts';
-import { AngleInput, BEST_HOOKS, OfferInput, PLATFORMS } from '../tools/campaign.ts';
+import { AngleInput, BEST_HOOKS, OfferInput, PLATFORMS, TikTokExtras, YouTubeExtras } from '../tools/campaign.ts';
+import { adPlatformsFor } from '../interview.ts';
 import * as P from './prompts.ts';
 
 /** A failure the owner should see in plain words; not retried. */
@@ -230,11 +231,15 @@ const AdOut = z.object({
   call_to_action: z.string(),
   video_script: z.array(z.object({ time: z.string(), spoken: z.string(), on_screen: z.string() })),
   shot_list: z.array(z.string()),
+  tiktok: TikTokExtras.nullable(),
+  youtube: YouTubeExtras.nullable(),
 });
 
+const OtherPlatformPlan = z.object({ platform: z.enum(['tiktok', 'youtube']), objective: z.string(), steps: z.array(z.string()) });
 const TrackingOut = z.object({
   converts_where: z.string(), conversion: z.string(), objective: z.string(), steps: z.array(z.string()),
   link_tags: z.string().nullable(), record_sales: z.string(), how_to_read_results: z.string(),
+  other_platforms: z.array(OtherPlatformPlan),
 });
 
 /** Copy and briefs (step 10) then the tracking plan (step 11). */
@@ -245,17 +250,21 @@ export async function runCopy(ctx: StageContext): Promise<void> {
   const { profile } = await tool(ctx, 'copywriter', 'get_business_profile');
   const offer = c.offers.find((o: any) => o.approved);
   const angles = c.angles.filter((a: any) => a.approved);
+  // Only the platforms the owner chose (all of them when unanswered).
+  const platforms = adPlatformsFor(profile.ad_platforms);
 
   if (!c.copy_and_briefs) {
     await generateAndSave(ctx, {
       task: 'copy', promptVersion: P.VERSIONS.copy, system: P.copywriterSystem(),
-      user: [P.COPY_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles),
+      user: [P.COPY_TASK, P.section('PLATFORMS TO WRITE FOR', platforms), P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles),
         P.section('STARRED HOOKS', starred.map((h: any) => ({ hook_id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style })))].join('\n\n'),
-      schema: z.object({ ads: z.array(AdOut).length(starred.length * PLATFORMS.length) }),
+      schema: z.object({ ads: z.array(AdOut).length(starred.length * platforms.length) }),
       maxTokens: 64000,
     }, (out) => tool(ctx, 'copywriter', 'save_copy_and_briefs', {
       campaign_id: ctx.campaignId,
-      ads: out.ads.map((a) => ({ ...a, headline: a.headline.slice(0, 200), call_to_action: a.call_to_action.slice(0, 80) })),
+      // Each platform's own fields only where they belong.
+      ads: out.ads.map(({ tiktok, youtube, ...a }) => ({ ...a, headline: a.headline.slice(0, 200), call_to_action: a.call_to_action.slice(0, 80),
+        ...(a.platform === 'tiktok' && tiktok ? { tiktok } : {}), ...(a.platform === 'youtube' && youtube ? { youtube } : {}) })),
     }));
     c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
   }
@@ -265,9 +274,13 @@ export async function runCopy(ctx: StageContext): Promise<void> {
     await generateAndSave(ctx, {
       task: 'tracking_plan', promptVersion: P.VERSIONS.tracking_plan, system: P.trackingSystem(),
       user: [P.TRACKING_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('APPROVED OFFER', offer),
+        P.section('PLATFORMS', platforms),
         P.section('ADS', c.copy_and_briefs.ads.map((a: any) => ({ hook_id: a.hook_id, platform: a.platform, call_to_action: a.call_to_action })))].join('\n\n'),
       schema: TrackingOut,
-    }, ({ link_tags, ...plan }) => tool(ctx, 'copywriter', 'save_tracking_plan', { campaign_id: ctx.campaignId, plan: link_tags ? { ...plan, link_tags } : plan }));
+    }, ({ link_tags, other_platforms, ...plan }) => tool(ctx, 'copywriter', 'save_tracking_plan', {
+      campaign_id: ctx.campaignId,
+      plan: { ...plan, ...(link_tags ? { link_tags } : {}), ...(other_platforms.length ? { other_platforms: other_platforms.filter((o) => (platforms as string[]).includes(o.platform)) } : {}) },
+    }));
   }
 }
 

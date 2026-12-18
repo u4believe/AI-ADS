@@ -16,11 +16,11 @@ Callers: owner_ui, developer, strategist, copywriter
 
 ### `save_interview_answer` — changes data
 
-Saves one answer from the business interview, replacing any earlier answer to the same question. Use it only for something the owner actually said — never to store a guess. Money answers (price_ngn, cost_ngn, monthly_ad_budget_ngn) must be plain numbers in naira.
+Saves one answer from the business interview, replacing any earlier answer to the same question. Use it only for something the owner actually said — never to store a guess. Money answers (price_ngn, cost_ngn, monthly_ad_budget_ngn) must be plain numbers in naira. converts_where takes every place customers buy, comma-separated (whatsapp, instagram_dm, facebook_messenger, tiktok, website, phone_call, walk_in, lead_form); ad_platforms every platform to advertise on (meta, tiktok, youtube).
 
 | Input | Type | Required | Meaning |
 | --- | --- | --- | --- |
-| `question` | business_name \| business_type \| what_they_sell \| price_ngn \| cost_ngn \| converts_where \| how_customers_buy \| target_customer \| location \| objections \| proof \| monthly_ad_budget_ngn \| sizes_and_returns \| delivery_area_and_time \| what_customers_notice \| what_makes_different \| originality_and_warranty \| what_buyer_gets_and_result \| property_and_documents \| service_area_and_booking | yes | Which interview question this answers. |
+| `question` | business_name \| business_type \| what_they_sell \| price_ngn \| cost_ngn \| converts_where \| how_customers_buy \| target_customer \| location \| objections \| proof \| ad_platforms \| monthly_ad_budget_ngn \| sizes_and_returns \| delivery_area_and_time \| what_customers_notice \| what_makes_different \| originality_and_warranty \| what_buyer_gets_and_result \| property_and_documents \| service_area_and_booking | yes | Which interview question this answers. |
 | `answer` | string | yes | The owner's answer. For money questions, digits only, e.g. "15000". |
 | `request_id` | string | yes | A unique ID you make up for this one action (a UUID is ideal). Sending the same request_id again returns the first result instead of repeating the action. Use a new one for every new action. |
 
@@ -270,11 +270,12 @@ Callers: admin
 
 ### `check_ad_policy` — read-only
 
-Checks ad text for claims Meta is likely to reject (guaranteed results, health cures, income promises, speaking to personal attributes, and so on) and gives the reason and a fix for each. Run it on hooks and ad text before they are saved. A clean result means no known rule matched — it is not a guarantee Meta will approve the ad.
+Checks ad text for claims the platforms are likely to reject (guaranteed results, health cures, income promises, speaking to personal attributes, before-and-after, TikTok-only rules such as "swipe up"…) and gives the reason and a fix for each. Give the platform to apply its own rules too. Run it on hooks and ad text before they are saved. A clean result means no known rule matched — it is not a guarantee the platform will approve the ad.
 
 | Input | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `texts` | array | yes | The pieces of ad text to check. |
+| `platform` | facebook \| instagram \| tiktok \| youtube | no | Apply this platform's own rules as well as the general ones. Without it, every rule is checked. |
 
 Callers: developer, compliance
 

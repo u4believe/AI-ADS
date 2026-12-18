@@ -25,7 +25,7 @@ function render(md: string) {
 export default async function PublishGuide() {
   await requireOwner();
   return (
-    <Page title="Publish your ad" lead="Paste your package into Meta Ads Manager. Keep your package open in another tab.">
+    <Page title="Publish your ad" lead="Paste your package into Meta, TikTok or YouTube — only the platforms you chose. Keep your package open in another tab.">
       <Card><div className="space-y-4">{render(readContent('publish-guide.md'))}</div></Card>
     </Page>
   );

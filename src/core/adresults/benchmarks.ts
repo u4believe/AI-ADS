@@ -186,9 +186,16 @@ export async function benchmarks(q: Q): Promise<Benchmark[]> {
 
 /** The kind of result an owner's ads should aim for, from where their customers buy. */
 export function kindForConvertsWhere(convertsWhere: string | undefined): ResultKind[] {
+  // Several places ("whatsapp,website"): each place's kinds in turn, the main (first) place first.
+  const places = String(convertsWhere ?? '').split(',').map((v) => v.trim()).filter(Boolean);
+  if (places.length > 1) return [...new Set(places.flatMap((p) => kindForOne(p)))];
+  return kindForOne(places[0]);
+}
+
+function kindForOne(convertsWhere: string | undefined): ResultKind[] {
   switch (convertsWhere) {
     case 'lead_form': return ['lead', 'booking'];
-    case 'whatsapp': case 'instagram_dm': return ['message', 'purchase', 'lead'];
+    case 'whatsapp': case 'instagram_dm': case 'facebook_messenger': case 'tiktok': return ['message', 'purchase', 'lead'];
     case 'phone_call': return ['lead', 'booking', 'message'];
     case 'website': return ['purchase', 'checkout'];
     default: return ['purchase', 'lead', 'message'];

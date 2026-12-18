@@ -26,7 +26,8 @@ import { openPlatform } from '../core/platform.ts';
 import { seed } from '../core/seed.ts';
 import { similarity } from '../core/similarity.ts';
 import { STAGES, type StageName } from '../core/pipeline/stages.ts';
-import { MAX_HOOK_WORDS, PLATFORMS } from '../core/tools/campaign.ts';
+import { MAX_HOOK_WORDS } from '../core/tools/campaign.ts';
+import { adPlatformsFor } from '../core/interview.ts';
 import { TOOLS } from '../core/tools/index.ts';
 import { TEST_BUSINESSES } from './businesses.ts';
 
@@ -127,14 +128,19 @@ function check(stage: StageName, c: any, answers: Record<string, string>): Check
     whatsapp: plan.includes('whatsapp'), instagram_dm: plan.includes('instagram') || plan.includes('dm'),
     website: plan.includes('utm') || plan.includes('pixel'), phone_call: plan.includes('code') || plan.includes('call'), walk_in: plan.includes('code'),
     lead_form: plan.includes('form') && plan.includes('lead'),
+    facebook_messenger: plan.includes('messenger'), tiktok: plan.includes('tiktok'),
   };
+  // Several places to buy: the plan must fit the main (first) one.
+  const main = String(answers.converts_where ?? '').split(',')[0];
   return [
-    ['every starred hook on every platform', starred.every((h: any) => PLATFORMS.every((p) => ads.some((a: any) => a.hook_id === h.id && a.platform === p)))],
+    ['every starred hook on every chosen platform', starred.every((h: any) => adPlatformsFor(answers.ad_platforms).every((p) => ads.some((a: any) => a.hook_id === h.id && a.platform === p)))],
+    ['TikTok captions have no links, @ or #', ads.filter((a: any) => a.platform === 'tiktok').every((a: any) => a.tiktok && !/https?:\/\/|www\.|[@#]/.test(a.primary_text))],
+    ['YouTube ads have 3+ headlines within 40 characters', ads.filter((a: any) => a.platform === 'youtube').every((a: any) => a.youtube?.headlines.length >= 3 && a.youtube.headlines.every((x: string) => x.length <= 40))],
     ['scripts have timings', ads.every((a: any) => a.video_script.length >= 2 && a.video_script.every((l: any) => /\d/.test(l.time)))],
     ['shot lists have at least 4 shots', ads.every((a: any) => a.shot_list.length >= 4)],
     ['no policy flags', ads.every((a: any) => !a.policy_flags?.length), String(ads.filter((a: any) => a.policy_flags?.length).length)],
-    [`tracking plan fits ${answers.converts_where}`, fit[answers.converts_where] ?? false],
-    ['website plans tag links; others do not need to', answers.converts_where !== 'website' || Boolean(tp.link_tags)],
+    [`tracking plan fits ${main}`, fit[main] ?? false],
+    ['website plans tag links; others do not need to', main !== 'website' || Boolean(tp.link_tags)],
   ];
 }
 
