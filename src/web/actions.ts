@@ -570,7 +570,7 @@ const connPlatform = async (form: FormData) => {
   const { CONN_PLATFORMS } = await import('../core/connections.ts');
   const p = str(form, 'platform');
   if (!(CONN_PLATFORMS as string[]).includes(p)) back('/connections', 'Unknown platform.');
-  return p as 'tiktok' | 'google_ads';
+  return p as 'meta' | 'tiktok' | 'google_ads';
 };
 
 export async function chooseConnectionAccountAction(form: FormData) {
@@ -584,7 +584,12 @@ export async function chooseConnectionAccountAction(form: FormData) {
   }
   // First results straight away; the worker keeps them up to date daily.
   await syncConnection(await db(), s.clientId, p).catch(() => {});
-  redirect('/connections');
+  // Meta: read the account's ads for suggested interview answers.
+  if (p === 'meta') {
+    const { requestMetaSuggestions } = await import('../core/prefill.ts');
+    await requestMetaSuggestions(await db(), s.clientId);
+  }
+  redirect(str(form, 'return') === 'interview' ? `/interview?connected=${p}` : '/connections');
 }
 
 export async function syncConnectionAction(form: FormData) {
@@ -604,4 +609,37 @@ export async function disconnectAction(form: FormData) {
   const { disconnect } = await import('../core/connections.ts');
   await disconnect(await db(), s.clientId, await connPlatform(form));
   redirect('/connections?disconnected=1');
+}
+
+// ---- AI follow-up questions in the interview -------------------------------------------------------------------
+
+/** Saves (or skips) one follow-up answer, then goes on to the next follow-up, or on from the interview. */
+export async function saveFollowupAction(form: FormData) {
+  const s = await requireOwner();
+  const { answerFollowup } = await import('../core/followups.ts');
+  const id = Number(str(form, 'id'));
+  const skip = str(form, 'skip') === '1';
+  const answer = skip ? null : str(form, 'answer');
+  if (!skip && !answer) back(`/interview?followup=${id}`, 'Please answer before saving, or press Skip.');
+  try {
+    await answerFollowup(await db(), s.clientId, id, answer);
+  } catch {
+    back('/interview?review=1', 'That question is no longer available.');
+  }
+  revalidatePath('/interview');
+  redirect(str(form, 'from') === 'review' ? '/interview?review=1' : '/interview');
+}
+
+export async function skipFollowupsAction() {
+  const s = await requireOwner();
+  const { skipRemaining } = await import('../core/followups.ts');
+  await skipRemaining(await db(), s.clientId);
+  redirect('/interview');
+}
+
+export async function askMoreFollowupsAction() {
+  const s = await requireOwner();
+  const { requestFollowups } = await import('../core/followups.ts');
+  if (!(await requestFollowups(await db(), s.clientId))) back('/interview?review=1', 'You have had all the extra questions we can ask for now.');
+  redirect('/interview');
 }

@@ -9,7 +9,7 @@ const p = await setup();
 Object.assign(process.env, {
   AIADS_TOKEN_KEY: Buffer.alloc(32, 7).toString('base64'), AIADS_PUBLIC_URL: 'https://craft.test',
   TIKTOK_ADS_APP_ID: 'tt_app', TIKTOK_ADS_APP_SECRET: 'tt_secret', TIKTOK_ADS_AUTH_URL: 'https://business-api.tiktok.com/portal/auth?app_id=tt_app&redirect_uri=https%3A%2F%2Fcraft.test%2Fapi%2Fconnections%2Ftiktok%2Fcallback',
-  GOOGLE_ADS_CLIENT_ID: 'g_client', GOOGLE_ADS_CLIENT_SECRET: 'g_secret',
+  GOOGLE_ADS_CLIENT_ID: 'g_client', GOOGLE_ADS_CLIENT_SECRET: 'g_secret', META_APP_ID: 'm_app', META_APP_SECRET: 'm_secret',
 });
 
 /** A stand-in for TikTok's and Google's APIs, answering in their documented shapes; records every call. */
@@ -21,6 +21,14 @@ function platforms(o: { tiktokTokenBad?: boolean } = {}) {
     calls.push({ url, method: init.method ?? 'GET', headers: (init.headers ?? {}) as Record<string, string>, body });
     const ok = (data: unknown) => Response.json({ code: 0, message: 'OK', request_id: 'r1', data });
     switch (u.pathname) {
+      case '/v27.0/oauth/access_token':
+        if (u.searchParams.get('grant_type') === 'fb_exchange_token') return Response.json({ access_token: 'm_long', token_type: 'bearer', expires_in: 5_184_000 });
+        return Response.json({ access_token: 'm_short', token_type: 'bearer', expires_in: 5400 });
+      case '/v27.0/me/adaccounts': return Response.json({ data: [{ id: 'act_42', name: 'Kemi Leather Ads', currency: 'NGN', account_status: 1 }], paging: { cursors: { after: 'x' } } });
+      case '/v27.0/act_42/insights':
+        return Response.json({ data: [{ ad_id: '111', ad_name: 'WhatsApp — hook 1', objective: 'OUTCOME_ENGAGEMENT', date_start: '2026-12-16', date_stop: '2026-12-16', spend: '8000.25', impressions: '5000', inline_link_clicks: '90',
+          actions: [{ action_type: 'onsite_conversion.messaging_conversation_started_7d', value: '12' }] }] });
+      case '/v27.0/me/permissions': return Response.json({ success: true });
       case '/open_api/v1.3/oauth2/access_token/': return ok({ access_token: 'tt_access', advertiser_ids: ['7001'] });
       case '/open_api/v1.3/oauth2/advertiser/get/': return ok({ list: [{ advertiser_id: '7001', advertiser_name: 'Kemi Leather TikTok' }] });
       case '/open_api/v1.3/report/integrated/get/':
@@ -136,4 +144,53 @@ test('a revoked token asks the owner to connect again; one business never sees a
   delete process.env.TIKTOK_ADS_AUTH_URL;
   await assert.rejects(startConnection(p.db, 'demo', 'tiktok'), /not set up on this server/);
   process.env.TIKTOK_ADS_AUTH_URL = keep;
+});
+
+test('Meta: Facebook sign-in, a long-lived token, the ad account checked from Meta, results counted by objective', async () => {
+  const api = platforms();
+  const url = new URL(await startConnection(p.db, 'demo', 'meta'));
+  assert.equal(url.origin + url.pathname, 'https://www.facebook.com/v27.0/dialog/oauth');
+  assert.deepEqual([url.searchParams.get('scope'), url.searchParams.get('response_type'), url.searchParams.get('redirect_uri')], ['ads_read', 'code', 'https://craft.test/api/connections/meta/callback']);
+  process.env.META_LOGIN_CONFIG_ID = 'cfg_9';
+  const withConfig = new URL(await startConnection(p.db, 'demo', 'meta'));
+  assert.deepEqual([withConfig.searchParams.get('config_id'), withConfig.searchParams.get('scope')], ['cfg_9', null], 'Login for Business uses its configuration instead of a scope');
+  delete process.env.META_LOGIN_CONFIG_ID;
+
+  await finishConnection(p.db, 'demo', 'meta', url.searchParams.get('state')!, 'm_code', api.f);
+  const exchanges = api.calls.filter((c) => c.url.includes('/oauth/access_token')).map((c) => new URL(c.url).searchParams);
+  assert.equal(exchanges[0].get('code'), 'm_code');
+  assert.equal(exchanges[1].get('fb_exchange_token'), 'm_short', 'swapped for a long-lived token');
+  const conn = await p.db.one<{ account_id: string; ends: string }>("SELECT account_id, access_ends_at::date::text AS ends FROM ad_connections WHERE client_id = 'demo' AND platform = 'meta'");
+  assert.equal(conn!.account_id, 'act_42');
+  assert.ok(conn!.ends, 'when access ends is kept, so the owner is warned before');
+
+  // The ad account page is filled in from Meta: the ID, the currency, and that no payment method is set yet.
+  const setup = await p.db.one<any>("SELECT ad_account_id, currency, payment_method_ticked, connect_status FROM ad_account_setup WHERE client_id = 'demo'");
+  assert.deepEqual([setup.ad_account_id, setup.currency, setup.payment_method_ticked, setup.connect_status], ['act_42', 'NGN', false, 'connected']);
+
+  await syncConnection(p.db, 'demo', 'meta', api.f);
+  const insights = new URL(api.calls.find((c) => c.url.includes('/act_42/insights'))!.url).searchParams;
+  assert.deepEqual([insights.get('level'), insights.get('time_increment')], ['ad', '1']);
+  const row = await p.db.one<any>("SELECT ad_name, spend_micro, clicks, results FROM connected_ad_results WHERE client_id = 'demo' AND platform = 'meta'");
+  assert.deepEqual([row.ad_name, Number(row.spend_micro), Number(row.clicks), Number(row.results)], ['WhatsApp — hook 1', 8000250000, 90, 12], 'WhatsApp conversations count as results for an engagement campaign');
+
+  // After about 60 days Meta's access ends: the owner is asked to connect again.
+  await p.db.run("UPDATE ad_connections SET token_box = ? WHERE client_id = 'demo' AND platform = 'meta'", [seal({ access_token: 'm_long', expires_at: Date.now() - 1000 })]);
+  await assert.rejects(syncConnection(p.db, 'demo', 'meta', api.f), (e: unknown) => e instanceof ConnectionError && e.reconnect);
+  assert.equal((await p.db.one<{ status: string }>("SELECT status FROM ad_connections WHERE client_id = 'demo' AND platform = 'meta'"))!.status, 'needs_reconnect');
+
+  await disconnect(p.db, 'demo', 'meta', api.f);
+  assert.ok(api.calls.some((c) => c.method === 'DELETE' && c.url.includes('/v27.0/me/permissions')));
+  assert.equal((await p.db.one<{ s: string }>("SELECT connect_status AS s FROM ad_account_setup WHERE client_id = 'demo'"))!.s, 'not_connected');
+});
+
+test('a sign-in started from the interview returns there; no other address can be slipped in', async () => {
+  const api = platforms();
+  const fromInterview = new URL(await startConnection(p.db, 'demo', 'meta', '/interview')).searchParams.get('state')!;
+  assert.equal((await finishConnection(p.db, 'demo', 'meta', fromInterview, 'm_code', api.f)).returnTo, '/interview');
+  for (const elsewhere of ['https://evil.example', '//evil.example', '/admin', '/interview/../admin']) {
+    const state = new URL(await startConnection(p.db, 'demo', 'meta', elsewhere)).searchParams.get('state')!;
+    assert.equal((await finishConnection(p.db, 'demo', 'meta', state, 'm_code', api.f)).returnTo, null, elsewhere);
+  }
+  await disconnect(p.db, 'demo', 'meta', api.f);
 });

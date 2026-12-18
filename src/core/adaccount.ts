@@ -1,6 +1,7 @@
 /**
  * The ad account step (specification section 3). The app guides; the owner does each step on Meta.
- * Nothing here talks to Meta: until Facebook connect is approved, every tick is the owner's word.
+ * Nothing here talks to Meta. Once the owner connects their Meta account (src/core/connections.ts), the account ID,
+ * currency and payment method are filled in from Meta itself; until then every tick is the owner's word.
  */
 import type { Q } from './db.ts';
 
@@ -53,6 +54,4 @@ export async function tickStep(q: Q, clientId: string, step: string) {
 export const setCurrency = (q: Q, clientId: string, currency: 'NGN' | 'USD') => upsert(q, clientId, 'currency = ?', [currency]);
 export const setPaymentTick = (q: Q, clientId: string, ticked: boolean) => upsert(q, clientId, 'payment_method_ticked = ?', [ticked]);
 
-/** Facebook connect is built in later steps and stays off for the public until `ads_read` is approved. */
-export const facebookConnectEnabled = () => process.env.AIADS_FACEBOOK_CONNECT === 'on';
 export const dollarCardReferralUrl = () => process.env.AIADS_DOLLAR_CARD_REFERRAL_URL || null;

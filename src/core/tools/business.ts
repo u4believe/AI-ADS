@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import { defineTool, Refusal, type ToolContext } from '../gate.ts';
 import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
+import { followupsText } from '../followups.ts';
 import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor, QUESTIONS } from '../interview.ts';
 
 export async function profileOf(ctx: Pick<ToolContext, 'q' | 'caller'>): Promise<Record<string, string | number>> {
   const rows = await ctx.q.all<{ question: string; answer: string }>('SELECT question, answer FROM interview_answers WHERE client_id = ?', [ctx.caller.clientId]);
   const profile: Record<string, string | number> = {};
   for (const r of rows) profile[r.question] = NUMERIC.has(r.question) ? Number(r.answer) : r.answer;
+  // The AI's follow-up questions and the owner's answers, in their own words.
+  const followUps = await followupsText(ctx.q, ctx.caller.clientId);
+  if (followUps) profile.follow_ups = followUps;
   return profile;
 }
 

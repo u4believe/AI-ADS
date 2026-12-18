@@ -13,6 +13,8 @@ export interface Question {
   required: boolean;
   /** Only asked for these business types. */
   onlyFor?: string[];
+  /** Per business type: the same question worded for that kind of business, or skipped where another covers it. */
+  byType?: Record<string, { ask?: string; hint?: string; skip?: true }>;
 }
 
 /**
@@ -52,17 +54,55 @@ export const AD_PLATFORMS = [
 export const QUESTIONS: Question[] = [
   { key: 'business_name', ask: 'What is your business called?', kind: 'text', required: true },
   { key: 'business_type', ask: 'What kind of business is it?', kind: 'choice', choices: BUSINESS_TYPES, required: true },
-  { key: 'what_they_sell', ask: 'What do you want to advertise?', hint: 'One product or service, in your own words. "Handmade leather tote bags", not "bags and more".', kind: 'long_text', required: true },
-  { key: 'price_ngn', ask: 'What does one customer pay for it?', hint: 'In naira, for one order.', kind: 'naira', required: true },
-  { key: 'cost_ngn', ask: 'What does one sale cost you?', hint: 'Stock, packaging and delivery you pay for — everything except ads. In naira.', kind: 'naira', required: true },
-  { key: 'converts_where', ask: 'Where do customers actually buy?', hint: 'Choose every place sales really happen. In the next question, tell us which one most sales come through.', kind: 'multi_choice', choices: CONVERTS_WHERE, required: true },
-  { key: 'how_customers_buy', ask: 'Walk us through a sale, from first message to delivery.', hint: 'Where most sales come from, how they pay, how you deliver, how long it takes.', kind: 'long_text', required: true },
-  { key: 'target_customer', ask: 'Who buys from you most?', hint: 'Age, where they live, what their life is like.', kind: 'long_text', required: true },
-  { key: 'location', ask: 'Where do you deliver or serve customers?', kind: 'text', required: true },
-  { key: 'objections', ask: 'What makes people hesitate before they buy?', hint: 'The questions they ask, the reasons they give for not buying. These become your angles.', kind: 'long_text', required: true },
-  { key: 'proof', ask: 'What proof do you have that customers are happy?', hint: 'Reviews, number of customers, years trading. Only what is true.', kind: 'long_text', required: false },
+  { key: 'what_they_sell', ask: 'What do you want to advertise?', hint: 'One product or service, in your own words. "Handmade leather tote bags", not "bags and more".', kind: 'long_text', required: true , byType: {
+    real_estate: { ask: 'What property do you want to advertise?', hint: 'One estate, development or listing, in your own words. "Dry plots in a gated estate in Ibeju-Lekki", not "land and houses".' },
+    services: { ask: 'What service do you want to advertise?', hint: 'One service, in your own words. "Same-day AC repair in Lekki", not "all repairs".' },
+    digital_products: { ask: 'What do you want to sell?', hint: 'One course, e-book, class or coaching offer, in your own words.' },
+    food_delivery: { hint: 'One dish, tray or package, in your own words. "Party jollof trays for 50 guests", not "food".' },
+  } },
+  { key: 'price_ngn', ask: 'What does one customer pay for it?', hint: 'In naira, for one order.', kind: 'naira', required: true , byType: {
+    real_estate: { ask: 'What does the buyer pay?', hint: 'In naira, for one plot or unit. If you sell on instalments, give the full price here and the plan in the walk-through below.' },
+    services: { ask: 'What does one job cost the customer?', hint: 'In naira, for a typical job.' },
+    digital_products: { ask: 'What does one buyer pay?', hint: 'In naira.' },
+  } },
+  { key: 'cost_ngn', ask: 'What does one sale cost you?', hint: 'Stock, packaging and delivery you pay for — everything except ads. In naira.', kind: 'naira', required: true , byType: {
+    real_estate: { ask: 'What does one sale cost you?', hint: 'Agent commission, site-inspection transport, documentation and processing you pay for — everything except ads and the land itself if you already own it. In naira.' },
+    services: { ask: 'What does one job cost you to do?', hint: 'Materials, transport and any staff or helpers you pay — everything except ads. In naira.' },
+    digital_products: { ask: 'What does each sale cost you?', hint: 'Payment fees, platform or hosting fees, and anyone you pay to deliver it. Often small. In naira.' },
+    food_delivery: { hint: 'Ingredients, packaging and delivery you pay for — everything except ads. In naira.' },
+  } },
+  { key: 'converts_where', ask: 'Where do customers actually buy?', hint: 'Choose every place sales really happen. In the next question, tell us which one most sales come through.', kind: 'multi_choice', choices: CONVERTS_WHERE, required: true , byType: {
+    real_estate: { ask: 'Where do buyers contact you or close the deal?', hint: 'Choose every place enquiries really turn into sales. In the next question, tell us which one most come through.' },
+    services: { ask: 'Where do customers book you?', hint: 'Choose every place bookings really happen. In the next question, tell us which one most come through.' },
+  } },
+  { key: 'how_customers_buy', ask: 'Walk us through a sale, from first message to delivery.', hint: 'Where most sales come from, how they pay, how you deliver, how long it takes.', kind: 'long_text', required: true , byType: {
+    real_estate: { ask: 'Walk us through a sale, from first enquiry to the buyer getting their documents.', hint: 'Inspections, payment plans, allocation, documents, and how long it usually takes.' },
+    services: { ask: 'Walk us through a job, from first enquiry to the job done.', hint: 'How they book, when you come, how they pay, and how long it takes.' },
+    digital_products: { ask: 'Walk us through a sale, from first message to the buyer getting access.', hint: 'Where most sales come from, how they pay, and how they receive it: a link, a WhatsApp group, a login.' },
+  } },
+  { key: 'target_customer', ask: 'Who buys from you most?', hint: 'Age, where they live, what their life is like.', kind: 'long_text', required: true , byType: {
+    real_estate: { hint: 'Age, job, first home or investment, in Nigeria or abroad.' },
+    services: { ask: 'Who hires you most?', hint: 'Homes or businesses, which areas, and what is usually going wrong when they call you.' },
+    digital_products: { hint: 'Age, job or situation, and what they want to be able to do.' },
+  } },
+  { key: 'location', ask: 'Where do you deliver or serve customers?', kind: 'text', required: true , byType: {
+    real_estate: { ask: 'Where are your buyers?', hint: 'For example: Lagos, other cities, or Nigerians abroad.' },
+    digital_products: { ask: 'Where are your buyers?', hint: 'Your product can reach anyone online: say where most buyers are.' },
+    services: { skip: true },
+    food_delivery: { skip: true },
+  } },
+  { key: 'objections', ask: 'What makes people hesitate before they buy?', hint: 'The questions they ask, the reasons they give for not buying. These become your angles.', kind: 'long_text', required: true , byType: {
+    real_estate: { hint: 'For example: fear of fake documents or land grabbers, trusting an instalment plan, distance from the city. These become your angles.' },
+    services: { hint: 'For example: the price, whether you will show up on time, whether the fix will last. These become your angles.' },
+    digital_products: { hint: 'For example: whether it really works, whether they have time, whether it is a scam. These become your angles.' },
+  } },
+  { key: 'proof', ask: 'What proof do you have that customers are happy?', hint: 'Reviews, number of customers, years trading. Only what is true.', kind: 'long_text', required: false , byType: {
+    real_estate: { hint: 'Allocations done, buyers who have built, verified documents, years in business. Only what is true.' },
+    services: { hint: 'Jobs done, repeat customers, reviews, years working. Only what is true.' },
+    digital_products: { hint: 'Students or buyers so far, their results in their words, reviews. Only what is true — no income promises.' },
+  } },
   { key: 'ad_platforms', ask: 'Where do you want to run your ads?', hint: 'Choose every platform you want ads for. Each gets ads written in its own format, and its own set-up and publishing guide.', kind: 'multi_choice', choices: AD_PLATFORMS, required: false },
-  { key: 'monthly_ad_budget_ngn', ask: 'How much can you spend on ads each month?', hint: 'In naira. You pay Meta directly; we never touch it.', kind: 'naira', required: true },
+  { key: 'monthly_ad_budget_ngn', ask: 'How much can you spend on ads each month?', hint: 'In naira, across every platform. You pay the platforms directly; we never touch it.', kind: 'naira', required: true },
   { key: 'sizes_and_returns', ask: 'What sizes or options do you offer, and what happens if it does not fit?', kind: 'long_text', required: false, onlyFor: ['fashion_retail'] },
   { key: 'delivery_area_and_time', ask: 'Which areas do you deliver to, and how fast?', kind: 'long_text', required: true, onlyFor: ['food_delivery'] },
   { key: 'what_customers_notice', ask: 'What do customers say they notice after using it?', hint: 'In their words. We will not turn this into a medical claim.', kind: 'long_text', required: false, onlyFor: ['skincare'] },
@@ -77,8 +117,15 @@ export const QUESTION_KEYS = QUESTIONS.map((q) => q.key) as [string, ...string[]
 export const NUMERIC = new Set(QUESTIONS.filter((q) => q.kind === 'naira').map((q) => q.key));
 
 /** The questions this business is asked, in order. */
+/** The questions for one business type, each worded for that type; questions another one covers are left out. */
 export function questionsFor(businessType: string | undefined): Question[] {
-  return QUESTIONS.filter((q) => !q.onlyFor || (businessType && q.onlyFor.includes(businessType)));
+  return QUESTIONS
+    .filter((q) => !q.onlyFor || (businessType && q.onlyFor.includes(businessType)))
+    .filter((q) => !(businessType && q.byType?.[businessType]?.skip))
+    .map((q) => {
+      const v = businessType ? q.byType?.[businessType] : undefined;
+      return v ? { ...q, ask: v.ask ?? q.ask, hint: v.hint ?? q.hint } : q;
+    });
 }
 
 export function missingRequired(profile: Record<string, unknown>): string[] {

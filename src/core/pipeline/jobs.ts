@@ -7,14 +7,17 @@ import { CapReached, ModelRefusal, type Gateway } from '../ai/gateway.ts';
 import type { Db } from '../db.ts';
 import { Refusal, type Platform } from '../gate.ts';
 import { STAGES, StageFailure, type StageName } from './stages.ts';
+import { generateFollowups } from '../followups.ts';
+import { suggestFromMeta } from '../prefill.ts';
 
 const MAX_ATTEMPTS = 3;
 
 export interface Job {
   id: number;
   client_id: string;
-  campaign_id: string;
-  stage: StageName;
+  campaign_id: string | null;
+  /** A campaign stage, or 'interview_followup' (business-level, no campaign). */
+  stage: StageName | 'interview_followup' | 'interview_prefill';
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
   owner_message: string | null;
@@ -46,7 +49,9 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
   if (!job) return false;
 
   try {
-    await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id });
+    if (job.stage === 'interview_followup') await generateFollowups(db, gateway, job.client_id);
+    else if (job.stage === 'interview_prefill') await suggestFromMeta(db, gateway, job.client_id);
+    else await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id! });
     await db.run("UPDATE jobs SET status = 'done', updated_at = now() WHERE id = ?", [job.id]);
   } catch (err) {
     const technical = err instanceof Error ? `${err.name}: ${err.message}` : String(err);

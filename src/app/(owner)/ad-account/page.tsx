@@ -1,16 +1,21 @@
 import Link from 'next/link';
-import { dollarCardReferralUrl, facebookConnectEnabled, getAdAccount, NEW_ACCOUNT_STEPS } from '../../../core/adaccount.ts';
+import { dollarCardReferralUrl, getAdAccount, NEW_ACCOUNT_STEPS } from '../../../core/adaccount.ts';
+import { connectionSetup } from '../../../core/connections.ts';
 import { choosePathAction, saveAdAccountIdAction, tickStepAction } from '../../../web/actions.ts';
 import { Button, ButtonLink, Card, ErrorFromQuery, Field, inputClass, Notice, Page } from '../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../web/server.ts';
 
-function FacebookConnect() {
-  // Built, but off for the public until Meta approves ads_read. Testers on the Meta app can use it once it is wired.
-  const on = facebookConnectEnabled();
+/** Connecting the Meta ad account: Craft then reads the account's status and payment method from Meta itself. */
+function FacebookConnect({ connected }: { connected: boolean }) {
+  const ready = connectionSetup('meta').ready;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line p-4">
-      <button disabled={!on} className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white disabled:opacity-40">Connect your Meta account</button>
-      <span className="text-sm text-muted">{on ? 'Testers only for now.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>
+      {connected
+        ? <span className="text-sm text-good">Connected to Meta: Craft checks this account for you. <Link href="/connections" className="underline">See results</Link></span>
+        : ready
+          ? <a href="/api/connections/meta/start" className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white hover:opacity-90">Connect your Meta account</a>
+          : <button disabled className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white opacity-40">Connect your Meta account</button>}
+      {!connected && <span className="text-sm text-muted">{ready ? 'Sign in on Facebook (read-only): Craft fills in your ad account ID and checks the payment method for you.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>}
     </div>
   );
 }
@@ -31,6 +36,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
     return (
       <Page title="Your ad account" lead="Your ads run from an ad account in your own name, paid with your own card. We guide you; you stay in control.">
         <OtherPlatforms />
+        <FacebookConnect connected={state.connect_status === 'connected'} />
         <div className="grid gap-4 sm:grid-cols-2">
           {([['new_account', 'I don\'t have an ad account', 'We walk you through creating one on Meta, step by step. About 15 minutes.'],
             ['existing_account', 'I already have an ad account', 'Paste its ID and you can go straight to publishing.']] as const).map(([path, title, body]) => (
@@ -70,7 +76,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
           </form>
         </Card>
         {state.ad_account_id && <ButtonLink href="/publish-guide">Go to the publish guide</ButtonLink>}
-        <FacebookConnect />
+        <FacebookConnect connected={state.connect_status === 'connected'} />
         <p className="text-sm"><Link href="/ad-account?change=1" className="text-muted hover:text-ink">I don&apos;t have an ad account after all</Link></p>
       </Page>
     );
@@ -138,7 +144,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
           )}
         </div>
       </Card>
-      <FacebookConnect />
+      <FacebookConnect connected={state.connect_status === 'connected'} />
       <p className="text-sm"><Link href="/ad-account?change=1" className="text-muted hover:text-ink">I already have an ad account</Link></p>
     </Page>
   );

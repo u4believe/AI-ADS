@@ -81,3 +81,18 @@ test('ads for the platforms the owner chose, each in its own format and checked 
   assert.ok(checkPolicy('Lose belly fat without exercise', 'youtube').some((f) => f.rule_id === 'weight_without_effort'));
   assert.ok(checkPolicy('TikTok-approved vendor', 'tiktok').some((f) => f.rule_id === 'platform_endorsement'));
 });
+
+test('the interview is worded for each kind of business, and skips what another question already covers', async () => {
+  const { questionsFor } = await import('../src/core/interview.ts');
+  const ask = (type: string, key: string) => questionsFor(type).find((q) => q.key === key);
+  assert.match(ask('real_estate', 'how_customers_buy')!.ask, /documents/);
+  assert.match(ask('real_estate', 'cost_ngn')!.hint!, /commission/);
+  assert.doesNotMatch(ask('real_estate', 'cost_ngn')!.hint!, /packaging/);
+  assert.match(ask('services', 'cost_ngn')!.ask, /one job/);
+  assert.equal(ask('services', 'location'), undefined, 'services are asked where they work in their own question');
+  assert.ok(ask('services', 'service_area_and_booking'));
+  assert.equal(ask('food_delivery', 'location'), undefined, 'food is asked about delivery areas once');
+  assert.match(ask('fashion_retail', 'how_customers_buy')!.ask, /delivery/, 'product sellers keep the delivery wording');
+  // The keys stay the same, so every later stage reads the answers the same way.
+  assert.ok(questionsFor('real_estate').some((q) => q.key === 'cost_ngn'));
+});

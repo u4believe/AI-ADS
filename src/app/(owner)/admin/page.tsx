@@ -19,7 +19,7 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
            WHERE b.id <> 'craft_internal'
            ORDER BY b.created_at DESC LIMIT 200`),
     d.all(`SELECT j.id, j.campaign_id, j.stage, j.attempts, j.error, j.owner_message, j.updated_at, b.name FROM jobs j JOIN businesses b ON b.id = j.client_id
-           WHERE j.status = 'failed' AND NOT EXISTS (SELECT 1 FROM jobs k WHERE k.campaign_id = j.campaign_id AND k.stage = j.stage AND k.id > j.id)
+           WHERE j.status = 'failed' AND j.campaign_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jobs k WHERE k.campaign_id = j.campaign_id AND k.stage = j.stage AND k.id > j.id)
            ORDER BY j.updated_at DESC LIMIT 50`),
     d.all(`SELECT a.id, a.task, a.model, a.status, a.error, a.created_at, b.name FROM ai_requests a LEFT JOIN businesses b ON b.id = a.client_id
            WHERE a.status <> 'ok' ORDER BY a.id DESC LIMIT 30`),

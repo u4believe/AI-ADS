@@ -21,8 +21,19 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
     return NextResponse.redirect(back);
   }
   try {
-    await finishConnection(await db(), s.clientId, p, state, code);
+    const { returnTo } = await finishConnection(await db(), s.clientId, p, state, code);
     back.searchParams.set('connected', p);
+    const accountChosen = Boolean(await (await db()).one('SELECT 1 FROM ad_connections WHERE client_id = ? AND platform = ? AND account_id IS NOT NULL', [s.clientId, p]));
+    if (returnTo) {
+      // Straight back to where they started, unless they first have to pick which ad account to use.
+      if (accountChosen) { back.pathname = returnTo; back.search = ''; back.searchParams.set('connected', p); }
+      else back.searchParams.set('return', returnTo.slice(1));
+    }
+    // A Meta account with one ad account is ready at once: read its ads for interview suggestions.
+    if (p === 'meta' && accountChosen) {
+      const { requestMetaSuggestions } = await import('../../../../../core/prefill.ts');
+      await requestMetaSuggestions(await db(), s.clientId);
+    }
   } catch (err) {
     console.error(`Connecting ${p} failed: ${err instanceof Error ? err.message : err}`);
     back.searchParams.set('error', err instanceof ConnectionError ? err.message : `${CONN_LABEL[p]} could not be connected just now. Please try again.`);

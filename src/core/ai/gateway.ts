@@ -8,7 +8,7 @@ import type { Db } from '../db.ts';
 import { ACCOUNTS, post } from '../ledger.ts';
 import { usageFor } from '../usage.ts';
 
-export type Task = 'scope_guard' | 'offers' | 'angles' | 'hooks' | 'critic' | 'copy' | 'tracking_plan' | 'ad_breakdown' | 'smoke_test';
+export type Task = 'scope_guard' | 'offers' | 'angles' | 'hooks' | 'critic' | 'copy' | 'tracking_plan' | 'ad_breakdown' | 'interview_followup' | 'interview_prefill' | 'smoke_test';
 
 /**
  * Model per task. Qwen4 Max (through OpenRouter) does the everyday work; the Critic runs on Claude Opus 5.5, so the
@@ -24,6 +24,8 @@ export const DEFAULT_MODELS: Record<Task, string> = {
   copy: 'qwen/qwen4-max',
   tracking_plan: 'qwen/qwen4-max',
   ad_breakdown: 'qwen/qwen4-max',
+  interview_followup: 'qwen/qwen4-max',
+  interview_prefill: 'qwen/qwen4-max',
   smoke_test: 'claude-haiku-5-5',
 };
 export const TASKS = Object.keys(DEFAULT_MODELS) as Task[];
@@ -64,7 +66,7 @@ export function escalationLadder(task: Task, opts: RoutingOptions = {}): string[
 
 /** Effort per task: thinking depth and token spend. Judgement-heavy stages get more. */
 export const EFFORT: Record<Task, 'low' | 'medium' | 'high'> = {
-  scope_guard: 'low', smoke_test: 'low', tracking_plan: 'medium', ad_breakdown: 'medium', offers: 'high', angles: 'high', hooks: 'high', critic: 'high', copy: 'high',
+  scope_guard: 'low', smoke_test: 'low', tracking_plan: 'medium', ad_breakdown: 'medium', interview_followup: 'medium', interview_prefill: 'low', offers: 'high', angles: 'high', hooks: 'high', critic: 'high', copy: 'high',
 };
 
 /**

@@ -108,6 +108,16 @@ export function fakeProvider(opts: {
           };
           break;
         }
+        case 'interview_prefill':
+          output = { business_type: 'fashion_retail', what_they_sell: 'Handmade leather tote bags', target_customer: 'Working women 25–40 in Lagos who carry a laptop to the office.',
+            price_ngn: null, evidence: 'Most of your recent ads sell leather tote bags.' };
+          break;
+        case 'interview_followup':
+          output = { questions: [
+            { question: 'Which do you want to advertise first: ready-made bags or custom orders?', why: 'So the ads lead with one clear offer.' },
+            { question: 'Do you give any guarantee on the stitching or leather?', why: 'A guarantee answers the biggest worry buyers have.' },
+          ] };
+          break;
         case 'tracking_plan':
           output = { converts_where: 'whatsapp', conversion: 'A WhatsApp conversation started', objective: 'Engagement — Messaging apps (WhatsApp)', steps: ['Use click-to-WhatsApp ads'], link_tags: null, record_sales: 'Label each chat by ad', how_to_read_results: 'Wait 5 days',
             other_platforms: /"tiktok"/.test(req.user) ? [{ platform: 'tiktok', objective: 'Traffic to a page with a WhatsApp button', steps: ['Give each ad its own opening phrase'] }] : [] };

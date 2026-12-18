@@ -9,7 +9,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ platform
   const back = new URL('/connections', req.url);
   if (!CONN_PLATFORMS.includes(platform as ConnPlatform)) return NextResponse.redirect(back);
   try {
-    return NextResponse.redirect(await startConnection(await db(), s.clientId, platform as ConnPlatform));
+    // ?return=interview: come back to the interview after signing in (only pages on a fixed list are allowed).
+    const ret = new URL(req.url).searchParams.get('return');
+    return NextResponse.redirect(await startConnection(await db(), s.clientId, platform as ConnPlatform, ret ? `/${ret}` : null));
   } catch (err) {
     back.searchParams.set('error', err instanceof ConnectionError ? err.message : 'Could not start the connection. Please try again.');
     return NextResponse.redirect(back);

@@ -1,7 +1,15 @@
 /**
- * Owners' own TikTok and Google Ads accounts, connected read-only. The owner signs in on the platform's own page
+ * Owners' own Meta, TikTok and Google Ads accounts, connected read-only. The owner signs in on the platform's own page
  * (OAuth); Craft keeps an encrypted token, lists the ad accounts it can read, and pulls each ad's daily results.
  *
+ * Meta (developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow, Graph API v27.0):
+ *   - sign-in: https://www.facebook.com/v27.0/dialog/oauth with client_id, redirect_uri, state, response_type=code and either
+ *     config_id (Facebook Login for Business, META_LOGIN_CONFIG_ID) or scope=ads_read
+ *   - GET /oauth/access_token (code → token), then grant_type=fb_exchange_token for a long-lived token: "about 60 days",
+ *     with no refresh — the owner connects again when it ends.
+ *   - ad accounts: id (act_…), name, currency, account_status (1 = active), funding_source (a payment method is set)
+ *   - results: the ad account's insights per ad per day (the same reading as the ads creator's connector)
+ *   - real owners can connect only once the app has Advanced Access to ads_read (App Review, after Business Verification).
  * TikTok API for Business (from TikTok's official SDK, github.com/tiktok/tiktok-business-api-sdk, v1.3):
  *   - sign-in: the advertiser authorization URL shown on the developer app's page (TIKTOK_ADS_AUTH_URL); Craft adds state.
  *   - POST /open_api/v1.3/oauth2/access_token/ {app_id, secret, auth_code}
@@ -18,9 +26,9 @@ import { randomBytes } from 'node:crypto';
 import type { Db } from './db.ts';
 import { open, seal } from './secrets.ts';
 
-export type ConnPlatform = 'tiktok' | 'google_ads';
-export const CONN_PLATFORMS: ConnPlatform[] = ['tiktok', 'google_ads'];
-export const CONN_LABEL: Record<ConnPlatform, string> = { tiktok: 'TikTok', google_ads: 'Google Ads (YouTube)' };
+export type ConnPlatform = 'meta' | 'tiktok' | 'google_ads';
+export const CONN_PLATFORMS: ConnPlatform[] = ['meta', 'tiktok', 'google_ads'];
+export const CONN_LABEL: Record<ConnPlatform, string> = { meta: 'Meta (Facebook and Instagram)', tiktok: 'TikTok', google_ads: 'Google Ads (YouTube)' };
 
 export class ConnectionError extends Error {
   /** The platform no longer accepts the token: the owner must connect again. */
@@ -29,7 +37,7 @@ export class ConnectionError extends Error {
 }
 
 interface Tokens { access_token: string; refresh_token?: string | null; expires_at?: number | null }
-export interface AdAccount { id: string; name: string; currency: string | null }
+export interface AdAccount { id: string; name: string; currency: string | null; active?: boolean; has_payment?: boolean }
 export interface ResultRow { ad_id: string; day: string; ad_name: string | null; ad_text: string | null; spend_micro: number; impressions: number; clicks: number; results: number }
 
 const publicUrl = () => (process.env.AIADS_PUBLIC_URL ?? 'http://localhost:3000').replace(/\/$/, '');
@@ -38,9 +46,74 @@ const num = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? n
 
 /** Which connections this server can offer, and what is missing for the others. */
 export function connectionSetup(p: ConnPlatform): { ready: boolean; missing: string[] } {
-  const need = p === 'tiktok' ? ['TIKTOK_ADS_APP_ID', 'TIKTOK_ADS_APP_SECRET', 'TIKTOK_ADS_AUTH_URL'] : ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET'];
+  const need = p === 'meta' ? ['META_APP_ID', 'META_APP_SECRET'] : p === 'tiktok' ? ['TIKTOK_ADS_APP_ID', 'TIKTOK_ADS_APP_SECRET', 'TIKTOK_ADS_AUTH_URL'] : ['GOOGLE_ADS_CLIENT_ID', 'GOOGLE_ADS_CLIENT_SECRET'];
   const missing = [...need.filter((k) => !process.env[k]?.trim()), ...(process.env.AIADS_TOKEN_KEY?.trim() ? [] : ['AIADS_TOKEN_KEY'])];
   return { ready: missing.length === 0, missing };
+}
+
+// ---- Meta ---------------------------------------------------------------------------------------------------------
+
+const metaVersion = () => process.env.META_GRAPH_VERSION ?? 'v27.0';
+
+export function metaAuthUrl(state: string): string {
+  const u = new URL(`https://www.facebook.com/${metaVersion()}/dialog/oauth`);
+  const config = process.env.META_LOGIN_CONFIG_ID?.trim();
+  u.search = new URLSearchParams({
+    client_id: process.env.META_APP_ID ?? '', redirect_uri: callbackUrl('meta'), state, response_type: 'code',
+    // Facebook Login for Business uses a configuration made in the App Dashboard instead of a scope list.
+    ...(config ? { config_id: config } : { scope: 'ads_read' }),
+  }).toString();
+  return u.toString();
+}
+
+export async function graph<T>(fetchImpl: typeof fetch, path: string, params: Record<string, string>): Promise<T> {
+  const res = await fetchImpl(`https://graph.facebook.com/${metaVersion()}/${path.replace(/^\//, '')}?${new URLSearchParams(params)}`, { signal: AbortSignal.timeout(30_000) });
+  const body = (await res.json().catch(() => ({}))) as any;
+  if (!res.ok || body.error) {
+    const e = body.error ?? {};
+    // Never include the address in the message: it carries the token. Code 190: the token is invalid or expired.
+    throw new ConnectionError(`Meta: ${e.message ?? `HTTP ${res.status}`}`, e.code === 190 || res.status === 401);
+  }
+  return body as T;
+}
+
+export async function graphAll<T>(fetchImpl: typeof fetch, path: string, params: Record<string, string>, max = 5000): Promise<T[]> {
+  const out: T[] = [];
+  let after: string | undefined;
+  for (let i = 0; i < 100 && out.length < max; i++) {
+    const page = await graph<{ data?: T[]; paging?: { cursors?: { after?: string }; next?: string } }>(fetchImpl, path, { ...params, ...(after ? { after } : {}) });
+    out.push(...(page.data ?? []));
+    after = page.paging?.next ? page.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  return out;
+}
+
+export async function metaExchange(code: string, fetchImpl: typeof fetch = fetch): Promise<{ tokens: Tokens; accounts: AdAccount[] }> {
+  const app = { client_id: process.env.META_APP_ID ?? '', client_secret: process.env.META_APP_SECRET ?? '' };
+  const short = await graph<{ access_token?: string }>(fetchImpl, 'oauth/access_token', { ...app, redirect_uri: callbackUrl('meta'), code });
+  if (!short.access_token) throw new ConnectionError('Meta did not return an access token.');
+  // A long-lived token (about 60 days) so daily updates keep working; Meta offers no refresh after that.
+  const long = await graph<{ access_token?: string; expires_in?: number }>(fetchImpl, 'oauth/access_token', { ...app, grant_type: 'fb_exchange_token', fb_exchange_token: short.access_token });
+  const tokens: Tokens = { access_token: long.access_token ?? short.access_token, refresh_token: null, expires_at: long.expires_in ? Date.now() + long.expires_in * 1000 : null };
+  const list = await graphAll<{ id: string; name?: string; currency?: string; account_status?: number; funding_source?: string }>(fetchImpl, 'me/adaccounts',
+    { access_token: tokens.access_token, fields: 'id,name,currency,account_status,funding_source', limit: '100' }, 200);
+  return { tokens, accounts: list.map((a) => ({ id: a.id, name: a.name ?? a.id, currency: a.currency ?? null, active: a.account_status === 1, has_payment: Boolean(a.funding_source) })) };
+}
+
+export async function metaResults(tokens: Tokens, accountId: string, since: string, until: string, fetchImpl: typeof fetch = fetch): Promise<ResultRow[]> {
+  if (tokens.expires_at && tokens.expires_at < Date.now()) throw new ConnectionError('Meta access has ended (it lasts about 60 days).', true);
+  const { insightToRow } = await import('./meta/marketing.ts');
+  const insights = await graphAll<any>(fetchImpl, `${accountId}/insights`, {
+    access_token: tokens.access_token, level: 'ad', time_increment: '1', time_range: JSON.stringify({ since, until }), limit: '500',
+    fields: 'ad_id,ad_name,adset_name,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values',
+  });
+  // Results are counted the way Ads Manager does for each campaign's objective (shared with the ads creator's connector).
+  return insights.map((i) => {
+    const r = insightToRow(i);
+    return { ad_id: String(i.ad_id), day: String(i.date_start), ad_name: i.ad_name ?? null, ad_text: null,
+      spend_micro: Math.round(num(i.spend) * 1e6), impressions: num(i.impressions), clicks: num(i.inline_link_clicks), results: num(r.results) };
+  });
 }
 
 // ---- TikTok ------------------------------------------------------------------------------------------------------
@@ -197,34 +270,42 @@ export async function googleResults(tokens: Tokens, customerId: string, since: s
 
 const STATE_MINUTES = 15;
 
+/** Pages the owner may be sent back to after signing in. Anything else goes to the Connected accounts page. */
+export const RETURN_PAGES = ['/interview'] as const;
+
 /** Starts a sign-in: a one-time state tied to this business, and the platform's page to send the owner to. */
-export async function startConnection(db: Db, clientId: string, p: ConnPlatform): Promise<string> {
+export async function startConnection(db: Db, clientId: string, p: ConnPlatform, returnTo?: string | null): Promise<string> {
   const setup = connectionSetup(p);
   if (!setup.ready) throw new ConnectionError(`${CONN_LABEL[p]} connections are not set up on this server yet.`);
   const state = randomBytes(24).toString('base64url');
-  await db.run('INSERT INTO oauth_states (state, client_id, platform) VALUES (?,?,?)', [state, clientId, p]);
+  const back = RETURN_PAGES.find((r) => r === returnTo) ?? null;
+  await db.run('INSERT INTO oauth_states (state, client_id, platform, return_to) VALUES (?,?,?,?)', [state, clientId, p, back]);
   await db.run(`DELETE FROM oauth_states WHERE created_at < now() - interval '1 day'`);
-  return p === 'tiktok' ? tiktokAuthUrl(state) : googleAuthUrl(state);
+  return p === 'meta' ? metaAuthUrl(state) : p === 'tiktok' ? tiktokAuthUrl(state) : googleAuthUrl(state);
 }
 
 /**
  * Finishes a sign-in. The state must be one this business started, for this platform, in the last 15 minutes, and
  * it works once: a forged or replayed sign-in cannot attach someone else's account to this business.
  */
-export async function finishConnection(db: Db, clientId: string, p: ConnPlatform, state: string, code: string, fetchImpl: typeof fetch = fetch): Promise<{ accounts: AdAccount[] }> {
-  const ok = await db.one(`DELETE FROM oauth_states WHERE state = ? AND client_id = ? AND platform = ? AND created_at > now() - make_interval(mins => ${STATE_MINUTES}) RETURNING 1`, [state, clientId, p]);
+export async function finishConnection(db: Db, clientId: string, p: ConnPlatform, state: string, code: string, fetchImpl: typeof fetch = fetch): Promise<{ accounts: AdAccount[]; returnTo: string | null }> {
+  const ok = await db.one<{ return_to: string | null }>(`DELETE FROM oauth_states WHERE state = ? AND client_id = ? AND platform = ? AND created_at > now() - make_interval(mins => ${STATE_MINUTES}) RETURNING return_to`, [state, clientId, p]);
   if (!ok) throw new ConnectionError('This sign-in link has expired or was not started here. Please press Connect again.');
-  const { tokens, accounts } = p === 'tiktok' ? await tiktokExchange(code, fetchImpl) : await googleExchange(code, fetchImpl);
+  const { tokens, accounts } = p === 'meta' ? await metaExchange(code, fetchImpl) : p === 'tiktok' ? await tiktokExchange(code, fetchImpl) : await googleExchange(code, fetchImpl);
   const only = accounts.length === 1 ? accounts[0] : null;
   await db.run(
-    `INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency)
-     VALUES (?,?, 'connected', ?, ?::jsonb, ?, ?, ?)
+    `INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency, access_ends_at)
+     VALUES (?,?, 'connected', ?, ?::jsonb, ?, ?, ?, ?)
      ON CONFLICT (client_id, platform) DO UPDATE SET status = 'connected', token_box = excluded.token_box, accounts = excluded.accounts, last_error = NULL, updated_at = now(),
+       access_ends_at = excluded.access_ends_at,
        account_id = COALESCE(CASE WHEN excluded.accounts @> jsonb_build_array(jsonb_build_object('id', ad_connections.account_id)) THEN ad_connections.account_id END, excluded.account_id),
        account_name = COALESCE(CASE WHEN excluded.accounts @> jsonb_build_array(jsonb_build_object('id', ad_connections.account_id)) THEN ad_connections.account_name END, excluded.account_name),
        currency = COALESCE(CASE WHEN excluded.accounts @> jsonb_build_array(jsonb_build_object('id', ad_connections.account_id)) THEN ad_connections.currency END, excluded.currency)`,
-    [clientId, p, seal(tokens), JSON.stringify(accounts), only?.id ?? null, only?.name ?? null, only?.currency ?? null]);
-  return { accounts };
+    [clientId, p, seal(tokens), JSON.stringify(accounts), only?.id ?? null, only?.name ?? null, only?.currency ?? null,
+      // Only where access cannot be refreshed (Meta); Google and TikTok renew their own.
+      p === 'meta' && tokens.expires_at ? new Date(tokens.expires_at).toISOString() : null]);
+  if (p === 'meta' && only) await fillAdAccountSetup(db, clientId, only);
+  return { accounts, returnTo: RETURN_PAGES.find((r) => r === ok.return_to) ?? null };
 }
 
 export async function chooseAccount(db: Db, clientId: string, p: ConnPlatform, accountId: string): Promise<void> {
@@ -233,12 +314,31 @@ export async function chooseAccount(db: Db, clientId: string, p: ConnPlatform, a
   if (!a) throw new ConnectionError('That account is not one this connection can read.');
   await db.run('UPDATE ad_connections SET account_id = ?, account_name = ?, currency = ?, synced_until = NULL, updated_at = now() WHERE client_id = ? AND platform = ?',
     [a.id, a.name, a.currency, clientId, p]);
+  if (p === 'meta') await fillAdAccountSetup(db, clientId, a);
+}
+
+/** A connected Meta account answers the ad account page's questions from Meta itself, not the owner's word. */
+async function fillAdAccountSetup(db: Db, clientId: string, a: AdAccount): Promise<void> {
+  const currency = a.currency === 'NGN' || a.currency === 'USD' ? a.currency : null;
+  await db.run(
+    `INSERT INTO ad_account_setup (client_id, setup_path, ad_account_id, currency, payment_method_ticked, connect_status)
+     VALUES (?, 'existing_account', ?, ?, ?, 'connected')
+     ON CONFLICT (client_id) DO UPDATE SET setup_path = COALESCE(ad_account_setup.setup_path, 'existing_account'), ad_account_id = excluded.ad_account_id,
+       currency = COALESCE(excluded.currency, ad_account_setup.currency), payment_method_ticked = excluded.payment_method_ticked, connect_status = 'connected', updated_at = now()`,
+    [clientId, a.id.startsWith('act_') ? a.id : `act_${a.id}`, currency, Boolean(a.has_payment)]);
 }
 
 /** Removes the connection and its stored token; Google's access is also revoked at Google. Results already pulled stay. */
 export async function disconnect(db: Db, clientId: string, p: ConnPlatform, fetchImpl: typeof fetch = fetch): Promise<void> {
   const c = await db.one<{ token_box: string }>('SELECT token_box FROM ad_connections WHERE client_id = ? AND platform = ?', [clientId, p]);
   if (!c) return;
+  if (p === 'meta') {
+    try {
+      const t = open<Tokens>(c.token_box);
+      await fetchImpl(`https://graph.facebook.com/${metaVersion()}/me/permissions?${new URLSearchParams({ access_token: t.access_token })}`, { method: 'DELETE', signal: AbortSignal.timeout(10_000) });
+    } catch { /* the stored token goes either way */ }
+    await db.run("UPDATE ad_account_setup SET connect_status = 'not_connected', updated_at = now() WHERE client_id = ?", [clientId]);
+  }
   if (p === 'google_ads') {
     try {
       const t = open<Tokens>(c.token_box);
@@ -260,7 +360,9 @@ export async function syncConnection(db: Db, clientId: string, p: ConnPlatform, 
   try {
     let tokens = open<Tokens>(c.token_box);
     let rows: ResultRow[];
-    if (p === 'google_ads') {
+    if (p === 'meta') {
+      rows = await metaResults(tokens, c.account_id, since, until, fetchImpl);
+    } else if (p === 'google_ads') {
       const fresh = await googleFresh(tokens, fetchImpl);
       if (fresh !== tokens) { tokens = fresh; await db.run('UPDATE ad_connections SET token_box = ? WHERE client_id = ? AND platform = ?', [seal(tokens), clientId, p]); }
       rows = await googleResults(tokens, c.account_id, since, until, fetchImpl);
