@@ -6,6 +6,7 @@ export const STEPS = [
   { href: '/websites/plan', label: 'Media plan' },
   { href: '/websites/creative', label: 'Creative brief' },
   { href: '/websites/tracking', label: 'Tracking' },
+  { href: '/websites/google', label: 'Run on Google Ads' },
   { href: '/websites/bookings', label: 'Book a site' },
   { href: '/websites/audit', label: 'Weekly check' },
 ] as const;

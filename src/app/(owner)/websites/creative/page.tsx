@@ -1,16 +1,17 @@
-import { websiteCreativeAction } from '../../../../web/actions.ts';
-import { CopyButton } from '../../../../web/components/client.tsx';
+import { makeBannersAction, websiteCreativeAction } from '../../../../web/actions.ts';
+import { BANNER_SIZES } from '../../../../core/openweb/banners.ts';
+import { AutoRefresh, CopyButton } from '../../../../web/components/client.tsx';
 import { Bullets, Steps } from '../../../../web/components/websites.tsx';
-import { Button, Card, ErrorFromQuery, Field, inputClass, Page, Pill } from '../../../../web/components/ui.tsx';
+import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
 import { latestWork } from '../../../../core/openweb/store.ts';
 import { db, requireOwner } from '../../../../web/server.ts';
 
 const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
 
 /** Step 3: the banner brief — format, sizes, words, where the click goes, and what not to do. */
-export default async function CreativeBrief({ searchParams }: { searchParams: Promise<{ id?: string; error?: string }> }) {
+export default async function CreativeBrief({ searchParams }: { searchParams: Promise<{ id?: string; error?: string; banners?: string }> }) {
   const s = await requireOwner();
-  const { id, error } = await searchParams;
+  const { id, error, banners: bannersSent } = await searchParams;
   const d = await db();
   const [saved, campaigns] = await Promise.all([
     latestWork(d, s.clientId, 'creative_brief', Number(id) || undefined),
@@ -20,6 +21,12 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
          FROM campaigns c LEFT JOIN hooks h ON h.campaign_id = c.id WHERE c.client_id = ? GROUP BY c.id ORDER BY c.created_at DESC LIMIT 20`, [s.clientId]),
   ]);
   const b = saved?.output;
+  const [sets, kept] = await Promise.all([
+    d.all<{ id: number; status: string; headline: string; error: string | null; review: any; at: string }>(
+      "SELECT id, status, headline, error, review, to_char(created_at, 'DD Mon, HH24:MI') AS at FROM banner_sets WHERE client_id = ? ORDER BY created_at DESC LIMIT 6", [s.clientId]),
+    d.all<{ id: number }>("SELECT id FROM creatives WHERE client_id = ? AND kind = 'image' AND status = 'ready' AND decision = 'accepted' ORDER BY created_at DESC LIMIT 12", [s.clientId]),
+  ]);
+  const bannerPending = sets.some((x) => x.status === 'queued' || x.status === 'working');
   const i = saved?.input ?? {};
   const dest = i.destination ?? {};
 
@@ -53,8 +60,45 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
         </form>
       </Card>
 
+      {bannerPending && <AutoRefresh every={5000} />}
+      {bannersSent && <Notice tone="good">Craft is making your banners. They appear below in a minute or two.</Notice>}
       {b && (
         <>
+          <Card>
+            <h3 className="font-semibold text-white">Make the banners</h3>
+            <p className="mt-1 text-sm text-muted">Craft makes every banner size from one photo, with your headline, button and logo added cleanly (no AI-garbled text), each small enough to load fast on mobile data. Add your logo and product photos in a campaign's “Pictures and videos” page first for the best result.</p>
+            <form action={makeBannersAction} className="mt-4 grid gap-3 md:grid-cols-3">
+              <input type="hidden" name="brief_id" value={saved!.id} />
+              <Field label="Headline on the banner"><input name="headline" required maxLength={90} defaultValue={b.copy.headlines[0] ?? ''} className={inputClass} /></Field>
+              <Field label="Button"><input name="cta" required maxLength={24} defaultValue={b.copy.ctas[0] ?? 'Chat on WhatsApp'} className={inputClass} /></Field>
+              <Field label="Photo">
+                <select name="source_creative_id" className={inputClass}>
+                  <option value="">Make a new photo for these banners</option>
+                  {kept.map((k, i) => <option key={k.id} value={k.id}>Use a picture you kept ({i + 1})</option>)}
+                </select>
+              </Field>
+              <div className="md:col-span-3"><Button type="submit">Make banners</Button></div>
+            </form>
+            {sets.map((x) => (
+              <div key={x.id} className="mt-5 border-t border-line pt-4">
+                <p className="text-sm text-white">{x.headline} <span className="text-muted">· {x.at}</span></p>
+                {x.status === 'ready' ? (
+                  <>
+                    {x.review?.summary && <p className="text-xs text-muted">{x.review.summary}</p>}
+                    <div className="mt-3 flex flex-wrap items-start gap-3">
+                      {BANNER_SIZES.map((size) => (
+                        <a key={size} href={`/api/web-banners/${x.id}/${size}?download=1`} className="text-center text-xs text-muted hover:text-white">
+                          <img src={`/api/web-banners/${x.id}/${size}`} alt={`Banner ${size}`} style={{ width: Math.min(Number(size.split('x')[0]), 300) }} className="rounded border border-line" />
+                          <span className="mt-1 block">{size} · download</span>
+                        </a>
+                      ))}
+                    </div>
+                  </>
+                ) : <p className="mt-2 text-sm text-muted">{x.status === 'failed' ? `Could not make these: ${x.error}` : 'Making the banners…'}</p>}
+              </div>
+            ))}
+          </Card>
+
           <Card>
             <div className="font-mono text-xs uppercase tracking-wider text-faint">{b.businessName} · made {saved!.created_at}</div>
             <h2 className="mt-1 font-display text-xl font-bold text-white">{b.recommendedFormat.label}</h2>

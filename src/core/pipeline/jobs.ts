@@ -11,6 +11,8 @@ import { generateFollowups } from '../followups.ts';
 import { suggestFromMeta } from '../prefill.ts';
 import { learnPreferences, runCreative } from '../creative.ts';
 import { runPublish } from '../publish.ts';
+import { runBanners } from '../openweb/banners.ts';
+import { runDisplay } from '../openweb/display.ts';
 
 const MAX_ATTEMPTS = 3;
 
@@ -19,8 +21,8 @@ export interface Job {
   client_id: string;
   campaign_id: string | null;
   /** A campaign stage, or 'interview_followup' (business-level, no campaign). */
-  stage: StageName | 'interview_followup' | 'interview_prefill' | 'creative' | 'creative_learn' | 'publish';
-  payload?: { creative_id?: number; publication_id?: number } | null;
+  stage: StageName | 'interview_followup' | 'interview_prefill' | 'creative' | 'creative_learn' | 'publish' | 'banners' | 'publish_display';
+  payload?: { creative_id?: number; publication_id?: number; banner_set_id?: number; web_campaign_id?: number } | null;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
   owner_message: string | null;
@@ -57,6 +59,8 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
     else if (job.stage === 'creative') await runCreative(db, gateway, job.client_id, Number(job.payload?.creative_id));
     else if (job.stage === 'creative_learn') await learnPreferences(db, gateway, job.client_id);
     else if (job.stage === 'publish') await runPublish(db, job.client_id, Number(job.payload?.publication_id));
+    else if (job.stage === 'banners') await runBanners(db, gateway, job.client_id, Number(job.payload?.banner_set_id));
+    else if (job.stage === 'publish_display') await runDisplay(db, job.client_id, Number(job.payload?.web_campaign_id));
     else await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id! });
     await db.run("UPDATE jobs SET status = 'done', updated_at = now() WHERE id = ?", [job.id]);
   } catch (err) {

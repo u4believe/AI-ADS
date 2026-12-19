@@ -256,7 +256,7 @@ async function publishTikTok(token: string, advertiser: string, name: string, s:
 
 const GA = 'https://googleads.googleapis.com/v26';
 
-async function googleFreshToken(db: Db, clientId: string, t: { access_token: string; refresh_token?: string; expires_at?: number }, f: typeof fetch): Promise<string> {
+export async function googleFreshToken(db: Db, clientId: string, t: { access_token: string; refresh_token?: string; expires_at?: number }, f: typeof fetch): Promise<string> {
   if (t.expires_at && t.expires_at > Date.now() + 60_000) return t.access_token;
   const res = await f('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: process.env.GOOGLE_ADS_CLIENT_ID ?? '', client_secret: process.env.GOOGLE_ADS_CLIENT_SECRET ?? '', refresh_token: t.refresh_token ?? '', grant_type: 'refresh_token' }) });
@@ -265,7 +265,7 @@ async function googleFreshToken(db: Db, clientId: string, t: { access_token: str
   return json.access_token;
 }
 
-async function gaCall(f: typeof fetch, token: string, path: string, body: unknown): Promise<any> {
+export async function gaCall(f: typeof fetch, token: string, path: string, body: unknown): Promise<any> {
   const res = await f(`${GA}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
   const json = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) throw new PublishError(`Google Ads: ${json.error?.details?.[0]?.errors?.[0]?.message ?? json.error?.message ?? `HTTP ${res.status}`}`);

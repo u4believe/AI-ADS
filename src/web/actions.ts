@@ -711,3 +711,54 @@ export async function publishAction(form: FormData) {
   }
   redirect(`/campaigns/${campaign}/publish?platform=${platform}&sent=1`);
 }
+
+// ---- Website ads: banners, Google Ads on chosen sites, and the weekly per-site check ------------------------------
+
+export async function makeBannersAction(form: FormData) {
+  const s = await requireOwner();
+  const { requestBanners } = await import('../core/openweb/banners.ts');
+  try {
+    await requestBanners(await db(), s.clientId, { briefId: Number(str(form, 'brief_id')) || null, sourceCreativeId: Number(str(form, 'source_creative_id')) || null,
+      headline: str(form, 'headline'), cta: str(form, 'cta') });
+  } catch (err) {
+    back('/websites/creative', err instanceof Error ? err.message : 'Could not start.');
+  }
+  redirect('/websites/creative?banners=1');
+}
+
+export async function publishDisplayAction(form: FormData) {
+  const s = await requireOwner();
+  const { requestDisplay } = await import('../core/openweb/display.ts');
+  try {
+    await requestDisplay(await db(), s.clientId, {
+      sites: form.getAll('sites').map(String).filter(Boolean).slice(0, 20), banner_set_id: Number(str(form, 'banner_set_id')),
+      daily_budget: Number(str(form, 'daily_budget').replace(/[^\d.]/g, '')), start_date: str(form, 'start_date'),
+      destination: str(form, 'destination') === 'website' ? 'website' : 'whatsapp', whatsapp_number: str(form, 'whatsapp_number') || undefined, website_url: str(form, 'website_url') || undefined,
+    });
+  } catch (err) {
+    back('/websites/google', err instanceof Error ? err.message : 'Could not start.');
+  }
+  redirect('/websites/google?sent=1');
+}
+
+export async function pullSiteWeekAction(form: FormData) {
+  const s = await requireOwner();
+  const { pullWeek } = await import('../core/openweb/display.ts');
+  try {
+    await pullWeek(await db(), s.clientId, Number(str(form, 'web_campaign_id')));
+  } catch (err) {
+    back('/websites/audit', err instanceof Error ? err.message : 'Could not get the numbers from Google Ads.');
+  }
+  redirect('/websites/audit?pulled=1');
+}
+
+export async function recordSiteResultsAction(form: FormData) {
+  const s = await requireOwner();
+  const { recordResults } = await import('../core/openweb/display.ts');
+  const id = Number(str(form, 'web_campaign_id'));
+  for (const [k, v] of form.entries()) {
+    if (!k.startsWith('results_') || String(v).trim() === '') continue;
+    await recordResults(await db(), s.clientId, id, k.slice(8), Number(String(v).replace(/[^\d]/g, '')));
+  }
+  redirect('/websites/audit?counted=1');
+}

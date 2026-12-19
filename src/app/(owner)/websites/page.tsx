@@ -3,6 +3,8 @@ import { websiteChecksAction, websiteReportAction } from '../../../web/actions.t
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page, Pill, Stat } from '../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../web/server.ts';
 import { config } from '../../../core/openweb/config.ts';
+import { GLOSSARY, nextStep, publisherMessage, ROUTE_PLAIN } from '../../../core/openweb/plain.ts';
+import { CopyButton } from '../../../web/components/client.tsx';
 import { Steps } from '../../../web/components/websites.tsx';
 
 const VERDICT: Record<string, [string, 'good' | 'warn' | 'bad' | 'info']> = {
@@ -35,6 +37,7 @@ export default async function Websites({ searchParams }: { searchParams: Promise
     d.all(`SELECT DISTINCT ON (domain) id, domain, verdict, quality_score, to_char(created_at, 'DD Mon') AS day FROM site_reports WHERE client_id = ? ORDER BY domain, created_at DESC`, [s.clientId]),
   ]);
   const r = row?.report;
+  const profile = Object.fromEntries((await d.all<{ question: string; answer: string }>("SELECT question, answer FROM interview_answers WHERE client_id = ? AND question IN ('business_name', 'what_they_sell')", [s.clientId])).map((x) => [x.question, x.answer]));
   const a = r?.assessment;
   const m = r?.manualChecks ?? {};
   const [verdictLabel, tone] = a ? VERDICT[a.verdict] ?? [a.verdict, 'info'] : ['', 'info'];
@@ -72,6 +75,18 @@ export default async function Websites({ searchParams }: { searchParams: Promise
             {a.killListHits.length > 0 && <div className="mt-4"><Notice tone="bad"><b>Walk away:</b> {a.killListHits.join(' · ')}</Notice></div>}
           </Card>
 
+          {(() => {
+            const step = nextStep(a, r.domain);
+            return (
+              <div className="rounded-2xl border border-brand/40 bg-brand/10 p-5">
+                <p className="text-xs uppercase tracking-wider text-brand-light">What to do next</p>
+                <h3 className="mt-1 text-lg font-semibold text-white">{step.title}</h3>
+                <p className="mt-1 max-w-3xl text-sm text-zinc-300">{step.body}</p>
+                {step.action && <Link href={step.action.href} className="mt-3 inline-flex rounded-full bg-white px-5 py-2 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">{step.action.label}</Link>}
+              </div>
+            );
+          })()}
+
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
               <h3 className="font-semibold text-white">Warning signs</h3>
@@ -91,7 +106,7 @@ export default async function Websites({ searchParams }: { searchParams: Promise
               <tbody className="divide-y divide-line">
                 {a.availableRoutes.length === 0 && <tr><td colSpan={6} className="py-3 text-muted">This site accepts no way of buying its space that Craft can find.</td></tr>}
                 {a.availableRoutes.map((x: any) => (
-                  <tr key={x.id}><td className="py-2 pr-3 text-white">{x.label}<div className="text-xs text-muted">{x.notes}</div></td><td className="py-2 pr-3 text-zinc-300">{payTo(x, config.escrowEnabled)}</td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
+                  <tr key={x.id}><td className="py-2 pr-3 text-white">{x.label}<div className="text-xs text-zinc-300">{ROUTE_PLAIN[x.id] ?? x.notes}</div></td><td className="py-2 pr-3 text-zinc-300">{payTo(x, config.escrowEnabled)}</td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -101,6 +116,24 @@ export default async function Websites({ searchParams }: { searchParams: Promise
               </details>
             )}
           </Card>
+
+          {a.availableRoutes.some((x: any) => ['direct_small', 'direct_established', 'sponsored_content'].includes(x.id)) && (() => {
+            const msg = publisherMessage({ domain: r.domain, businessName: profile.business_name ?? 'my business', whatTheySell: profile.what_they_sell ?? '' });
+            return (
+              <Card>
+                <h3 className="font-semibold text-white">Message the website</h3>
+                <p className="mt-1 text-sm text-muted">Send this to the contact on their “advertise” or “contact” page. Their answers are exactly what to record under “What you found out” below.</p>
+                <div className="mt-3 grid gap-3 md:grid-cols-2">
+                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">WhatsApp <CopyButton text={msg.whatsapp} /></div><p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{msg.whatsapp}</p></div>
+                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">Email <span className="flex gap-2"><CopyButton text={`${msg.subject}\n\n${msg.email}`} /><a href={`mailto:?subject=${encodeURIComponent(msg.subject)}&body=${encodeURIComponent(msg.email)}`} className="normal-case text-brand hover:underline">Open in email</a></span></div><p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{msg.email}</p></div>
+                </div>
+              </Card>
+            );
+          })()}
+
+          <details className="rounded-2xl border border-line p-4 text-sm"><summary className="cursor-pointer text-white">Words on this page, explained</summary>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{GLOSSARY.map(([w, m]) => <div key={w}><dt className="font-medium text-white">{w}</dt><dd className="text-muted">{m}</dd></div>)}</dl>
+          </details>
 
           {a.openQuestions.length > 0 && (
             <Card>
