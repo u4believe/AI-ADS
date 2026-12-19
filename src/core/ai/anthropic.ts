@@ -19,7 +19,9 @@ export function anthropicProvider(client: Anthropic = new Anthropic()): Provider
         max_tokens: req.maxTokens,
         // The system prompt is the same for every client at a given prompt version, so it is cached.
         system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
-        messages: [{ role: 'user', content: req.user }],
+        messages: [{ role: 'user', content: req.images?.length
+          ? [...req.images.map((im) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: im.mime as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif', data: im.base64 } })), { type: 'text' as const, text: req.user }]
+          : req.user }],
         output_config: { effort: EFFORT[req.task], format: betaZodOutputFormat(req.schema) },
         // If the model declines on a safety classifier, the API reruns the request on a suitable fallback model.
         ...(withFallback ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),

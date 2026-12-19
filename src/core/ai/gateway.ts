@@ -8,7 +8,7 @@ import type { Db } from '../db.ts';
 import { ACCOUNTS, post } from '../ledger.ts';
 import { usageFor } from '../usage.ts';
 
-export type Task = 'scope_guard' | 'offers' | 'angles' | 'hooks' | 'critic' | 'copy' | 'tracking_plan' | 'ad_breakdown' | 'interview_followup' | 'interview_prefill' | 'smoke_test';
+export type Task = 'scope_guard' | 'offers' | 'angles' | 'hooks' | 'critic' | 'copy' | 'tracking_plan' | 'ad_breakdown' | 'interview_followup' | 'interview_prefill' | 'creative_direction' | 'creative_review' | 'creative_learn' | 'smoke_test';
 
 /**
  * Model per task. Qwen4 Max (through OpenRouter) does the everyday work; the Critic runs on Claude Opus 5.5, so the
@@ -26,6 +26,11 @@ export const DEFAULT_MODELS: Record<Task, string> = {
   ad_breakdown: 'qwen/qwen4-max',
   interview_followup: 'qwen/qwen4-max',
   interview_prefill: 'qwen/qwen4-max',
+  // The creative studio: Qwen4 Max directs, reviews and learns (it reads images); GPT Image and Muse Video generate
+  // (src/core/creative.ts, src/core/ai/media.ts). GPT-6.3 Astra is not used here, not even as an escalation step.
+  creative_direction: 'qwen/qwen4-max',
+  creative_review: 'qwen/qwen4-max',
+  creative_learn: 'qwen/qwen4-max',
   smoke_test: 'claude-haiku-5-5',
 };
 export const TASKS = Object.keys(DEFAULT_MODELS) as Task[];
@@ -59,14 +64,17 @@ export function escalationModelsFor(opts: RoutingOptions = {}): string[] {
 }
 
 /** A task's own ladder: the configured one without the task's own model (the Critic, already on Opus, goes straight to Astra). */
+/** Tasks that must never reach GPT-6.3 Astra, even when escalating (the owner's choice for the creative studio). */
+const NO_ASTRA: Task[] = ['creative_direction', 'creative_review', 'creative_learn'];
+
 export function escalationLadder(task: Task, opts: RoutingOptions = {}): string[] {
   const own = modelFor(task, opts);
-  return escalationModelsFor(opts).filter((m) => m !== own);
+  return escalationModelsFor(opts).filter((m) => m !== own && !(NO_ASTRA.includes(task) && /gpt-6\.3-astra/.test(m)));
 }
 
 /** Effort per task: thinking depth and token spend. Judgement-heavy stages get more. */
 export const EFFORT: Record<Task, 'low' | 'medium' | 'high'> = {
-  scope_guard: 'low', smoke_test: 'low', tracking_plan: 'medium', ad_breakdown: 'medium', interview_followup: 'medium', interview_prefill: 'low', offers: 'high', angles: 'high', hooks: 'high', critic: 'high', copy: 'high',
+  scope_guard: 'low', smoke_test: 'low', tracking_plan: 'medium', ad_breakdown: 'medium', interview_followup: 'medium', interview_prefill: 'low', creative_direction: 'high', creative_review: 'medium', creative_learn: 'low', offers: 'high', angles: 'high', hooks: 'high', critic: 'high', copy: 'high',
 };
 
 /**
@@ -105,9 +113,12 @@ export interface ProviderRequest {
   model: string;
   system: string;
   user: string;
+  /** Pictures for the model to look at with the text (reference images, generated images to review). */
+  images?: InputImage[];
   schema: z.ZodType;
   maxTokens: number;
 }
+export interface InputImage { mime: string; base64: string }
 export interface ProviderResult {
   provider: string;
   /** The model that actually answered (a server-side fallback can change it). */
@@ -162,6 +173,8 @@ export interface Gateway {
     promptVersion: string;
     system: string;
     user: string;
+    /** Pictures the model should look at (it must accept image input). */
+    images?: InputImage[];
     schema: S;
     maxTokens?: number;
     /** How far up the task's escalation ladder to run: 0 (or false) is the task's own model, 1 the first step up. */
@@ -216,7 +229,7 @@ export function createGateway(db: Db, providers: Provider[], opts: RoutingOption
       for (const { provider, model, escalated } of routes) {
         const input = { system: req.system, user: req.user, model };
         try {
-          const result = await provider.complete({ task: req.task, model, system: req.system, user: req.user, schema: req.schema, maxTokens: req.maxTokens ?? 16000 });
+          const result = await provider.complete({ task: req.task, model, system: req.system, user: req.user, ...(req.images?.length ? { images: req.images } : {}), schema: req.schema, maxTokens: req.maxTokens ?? 16000 });
           const parsed = req.schema.safeParse(result.output);
           const cost = result.costUsdMicro ?? costMicroUsd(PRICES[result.model] ? result.model : model, result.usage);
           // The log row and the ledger entry are written together: no request is ever charged without a record, or recorded without a charge.

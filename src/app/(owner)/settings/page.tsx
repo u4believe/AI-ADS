@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { usageFor } from '../../../core/usage.ts';
+import { plansEnabled, usageFor } from '../../../core/usage.ts';
 import { deleteMyDataAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Page } from '../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../web/server.ts';
@@ -18,8 +18,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       </Card>
       <Card>
         <h2 className="font-semibold">Plan</h2>
-        <p className="mt-1 text-sm text-muted">{usage.plan ? `${usage.plan} — ${usage.active ? `active until ${new Date(usage.period_end!).toLocaleDateString('en-NG', { day: 'numeric', month: 'long' })}` : usage.status}` : 'No plan yet'}</p>
-        <Link href="/plan" className="mt-3 inline-block text-sm font-medium text-brand hover:underline">Change or renew your plan</Link>
+        {plansEnabled() ? (
+          <>
+            <p className="mt-1 text-sm text-muted">{usage.plan ? `${usage.plan} — ${usage.active ? `active until ${new Date(usage.period_end!).toLocaleDateString('en-NG', { day: 'numeric', month: 'long' })}` : usage.status}` : 'No plan yet'}</p>
+            <Link href="/plan" className="mt-3 inline-block text-sm font-medium text-brand hover:underline">Change or renew your plan</Link>
+          </>
+        ) : <p className="mt-1 text-sm text-muted">Free while Craft is being tested: every feature is open, no card needed.</p>}
       </Card>
       <Card className="border-bad/30">
         <h2 className="font-semibold text-bad">Delete my data</h2>

@@ -121,3 +121,20 @@ test('the scope guard runs through the gateway, on the everyday model', async ()
   assert.equal((await checkScope(gateway, 'demo', 'Write an ad for my shoe shop')).in_scope, true);
   assert.equal(fake.calls[0].model, 'qwen/qwen4-max');
 });
+
+test('plans off (testing): every business can work, still within a monthly AI allowance', async () => {
+  process.env.AIADS_PLANS = 'off';
+  process.env.AIADS_TEST_AI_CAP_USD = '0.000001';
+  try {
+    const u = await usageFor(db, 'rival');
+    assert.deepEqual([u.plan, u.active], ['testing', true], 'no plan needed');
+    // The allowance still applies: a business over it is refused.
+    await db.tx((q) => post(q, { kind: 'ai_cost', clientId: 'rival', reference: 'test:over-cap', memo: 'test',
+      entries: [{ account: 'expense:ai', direction: 'debit', amount: 5, currency: 'USD_MICRO' }, { account: 'payable:ai_providers', direction: 'credit', amount: 5, currency: 'USD_MICRO' }] }));
+    assert.equal((await usageFor(db, 'rival')).ai_left_usd_micro, 0);
+    await assert.rejects(createGateway(db, [fakeProvider()]).generate({ clientId: 'rival', task: 'offers', promptVersion: 't', system: 's', user: 'u', schema: z.object({}) }), CapReached);
+  } finally {
+    process.env.AIADS_PLANS = 'on';
+    delete process.env.AIADS_TEST_AI_CAP_USD;
+  }
+});

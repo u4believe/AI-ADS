@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { sendPlanReminders } from './core/reminders.ts';
 import { syncAllConnections } from './core/connections.ts';
+import { pollRenders } from './core/creative.ts';
 import { emailFromEnv } from './core/email.ts';
 import { createGateway, describeRouting, routingProblems } from './core/ai/gateway.ts';
 import { providersFromEnv } from './core/ai/providers.ts';
@@ -65,6 +66,8 @@ async function dailyLearning() {
 while (!stopping) {
   if (Date.now() - lastSweep > 60_000) {
     await requeueStale(db);
+    // Video clips render on the model's side; finished ones are collected here.
+    await pollRenders(db).catch((err) => console.error('aiads worker: video renders:', err));
     lastSweep = Date.now();
   }
   if (Date.now() - lastReminders > 60 * 60_000) {

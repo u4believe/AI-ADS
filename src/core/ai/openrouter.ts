@@ -88,7 +88,13 @@ export function openrouterProvider(opts: { apiKey?: string; fetchImpl?: typeof f
       const body = {
         model: req.model,
         max_tokens: req.maxTokens,
-        messages: [{ role: 'system', content: req.system }, { role: 'user', content: req.user }],
+        messages: [{ role: 'system', content: req.system }, {
+          role: 'user',
+          // With pictures, the user turn is a list of parts: the text, then each image as a data URL.
+          content: req.images?.length
+            ? [{ type: 'text', text: req.user }, ...req.images.map((im) => ({ type: 'image_url', image_url: { url: `data:${im.mime};base64,${im.base64}` } }))]
+            : req.user,
+        }],
         response_format: { type: 'json_schema', json_schema: { name: req.task, strict: true, schema } },
         reasoning: { effort: EFFORT[req.task], exclude: true },
         provider: { data_collection: 'deny', require_parameters: true },

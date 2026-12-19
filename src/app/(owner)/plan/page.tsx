@@ -1,5 +1,5 @@
 import { listPlans, renewalFor } from '../../../core/billing.ts';
-import { usageFor } from '../../../core/usage.ts';
+import { plansEnabled, usageFor } from '../../../core/usage.ts';
 import { cancelRenewalAction, checkoutAction, resumeRenewalAction, updateCardAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, Notice, Page } from '../../../web/components/ui.tsx';
 import { db, naira, requireOwner } from '../../../web/server.ts';
@@ -8,6 +8,13 @@ const day = (iso: string) => new Date(iso).toLocaleDateString('en-NG', { day: 'n
 
 export default async function Plan({ searchParams }: { searchParams: Promise<{ error?: string; cancelled?: string; resumed?: string }> }) {
   const s = await requireOwner();
+  if (!plansEnabled()) {
+    return (
+      <Page title="Plans" lead="Craft is free while it is being tested. Every feature is open, with no card needed.">
+        <Notice tone="good">Nothing to pay for now. Paid plans come later; you will be told before anything changes.</Notice>
+      </Page>
+    );
+  }
   const d = await db();
   const [{ error, cancelled, resumed }, plans, usage, renewal] = await Promise.all([searchParams, listPlans(d), usageFor(d, s.clientId), renewalFor(d, s.clientId)]);
   const current = plans.find((p) => p.code === usage.plan);

@@ -108,6 +108,16 @@ export function fakeProvider(opts: {
           };
           break;
         }
+        case 'creative_direction':
+          output = { concept: 'A woman at a Lagos office desk lifts the tote', prompt: 'Candid phone photo of a Nigerian woman in her thirties at an office desk in Lagos, lifting a brown leather tote, window daylight, shot at eye level.',
+            reference_ids: [], avoid: ['studio backdrop'], motion: 'She lifts the bag slightly and smiles.', duration_s: 6 };
+          break;
+        case 'creative_review':
+          output = { natural: 8, brand_fit: 8, matches_brief: 9, ai_tells: [], verdict: 'keep', fix: '', summary: 'Looks like a real office photo; the bag matches your pictures.' };
+          break;
+        case 'creative_learn':
+          output = { notes: '- Prefers real Lagos office settings in daylight.\n- Keep the logo small, on the bag itself.' };
+          break;
         case 'interview_prefill':
           output = { business_type: 'fashion_retail', what_they_sell: 'Handmade leather tote bags', target_customer: 'Working women 25–40 in Lagos who carry a laptop to the office.',
             price_ngn: null, evidence: 'Most of your recent ads sell leather tote bags.' };

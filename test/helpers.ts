@@ -11,6 +11,8 @@ import { TOOLS } from '../src/core/tools/index.ts';
 
 // Tests never reach the live exchange-rate feed; fx tests pass their own stand-in.
 process.env.CRAFT_FX_LIVE ??= 'off';
+// Most tests check paid-plan behaviour; plans-off (testing) has its own test.
+process.env.AIADS_PLANS ??= 'on';
 
 export async function testDb(): Promise<{ db: Db; schema: string }> {
   const schema = `t_${randomUUID().replace(/-/g, '').slice(0, 12)}`;

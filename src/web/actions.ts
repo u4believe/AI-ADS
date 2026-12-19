@@ -11,7 +11,7 @@ import { handleWebhook, startCheckout, cancelRenewal, PaystackError, renewalFor,
 import { choosePath, setCurrency, setPaymentTick, tickStep } from '../core/adaccount.ts';
 import { enqueue } from '../core/pipeline/jobs.ts';
 import type { StageName } from '../core/pipeline/stages.ts';
-import { usageFor } from '../core/usage.ts';
+import { plansEnabled, usageFor } from '../core/usage.ts';
 import { saveWork } from '../core/openweb/store.ts';
 import { asOwner, db, requireAdmin, requireOwner, SESSION_COOKIE } from './server.ts';
 
@@ -155,7 +155,8 @@ export async function startCampaignAction(form: FormData) {
   const d = await db();
   const usage = await usageFor(d, s.clientId);
   if (!usage.active) back('/margin', 'Choose a plan first — campaigns are written once your plan is active.');
-  const limit = await d.one<{ allowed: number; used: number }>(
+  // The campaigns-per-month limit belongs to paid plans; while plans are off (testing) there is none.
+  const limit = !plansEnabled() ? null : await d.one<{ allowed: number; used: number }>(
     `SELECT p.campaigns_per_period AS allowed, (SELECT COUNT(*)::int FROM campaigns c WHERE c.client_id = s.client_id AND c.created_at >= s.period_start) AS used
      FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.client_id = ?`, [s.clientId]);
   if (limit && limit.used >= limit.allowed) back('/margin', `Your plan includes ${limit.allowed} campaigns per month and you have used them all. Upgrade your plan to start another.`);
@@ -642,4 +643,71 @@ export async function askMoreFollowupsAction() {
   const { requestFollowups } = await import('../core/followups.ts');
   if (!(await requestFollowups(await db(), s.clientId))) back('/interview?review=1', 'You have had all the extra questions we can ask for now.');
   redirect('/interview');
+}
+
+// ---- Creative studio: pictures and videos for the ads ------------------------------------------------------------
+
+export async function makeImagesAction(form: FormData) {
+  const s = await requireOwner();
+  const { requestImages } = await import('../core/creative.ts');
+  const campaign = str(form, 'campaign_id');
+  try {
+    await requestImages(await db(), s.clientId, campaign, str(form, 'hook_id'), str(form, 'platform'));
+  } catch (err) {
+    back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not start.');
+  }
+  redirect(`/campaigns/${campaign}/studio`);
+}
+
+export async function makeVideoAction(form: FormData) {
+  const s = await requireOwner();
+  const { requestVideo } = await import('../core/creative.ts');
+  const campaign = str(form, 'campaign_id');
+  try {
+    await requestVideo(await db(), s.clientId, Number(str(form, 'creative_id')));
+  } catch (err) {
+    back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not start.');
+  }
+  redirect(`/campaigns/${campaign}/studio`);
+}
+
+export async function decideCreativeAction(form: FormData) {
+  const s = await requireOwner();
+  const { decide } = await import('../core/creative.ts');
+  const campaign = str(form, 'campaign_id');
+  const decision = str(form, 'decision') === 'accepted' ? 'accepted' : 'rejected';
+  try {
+    await decide(await db(), s.clientId, Number(str(form, 'creative_id')), decision, str(form, 'reason') || null);
+  } catch (err) {
+    back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not save that.');
+  }
+  redirect(`/campaigns/${campaign}/studio`);
+}
+
+export async function deleteAssetAction(form: FormData) {
+  const s = await requireOwner();
+  await (await db()).run('DELETE FROM brand_assets WHERE id = ? AND client_id = ?', [Number(str(form, 'asset_id')) || 0, s.clientId]);
+  redirect(`/campaigns/${str(form, 'campaign_id')}/studio`);
+}
+
+// ---- Publishing to the owner's own ad account (always paused) -------------------------------------------------
+
+export async function publishAction(form: FormData) {
+  const s = await requireOwner();
+  const { requestPublish } = await import('../core/publish.ts');
+  const campaign = str(form, 'campaign_id');
+  const platform = str(form, 'platform') as 'meta' | 'tiktok' | 'google_ads';
+  const num = (k: string) => Number(str(form, k).replace(/[^\d.]/g, ''));
+  // One choice per ad: field ad_<hook id> = the kept picture or video, or empty to skip that ad.
+  const ads = [...form.entries()].filter(([k, v]) => k.startsWith('ad_') && String(v)).map(([k, v]) => ({ hook_id: k.slice(3), creative_id: Number(v) }));
+  try {
+    await requestPublish(await db(), s.clientId, campaign, platform, {
+      daily_budget: num('daily_budget'), start_date: str(form, 'start_date'), age_min: num('age_min'), age_max: num('age_max'),
+      destination: (str(form, 'destination') || 'whatsapp') as 'whatsapp', whatsapp_number: str(form, 'whatsapp_number') || undefined,
+      website_url: str(form, 'website_url') || undefined, page_id: str(form, 'page_id') || undefined, housing: str(form, 'housing') === '1', ads,
+    });
+  } catch (err) {
+    back(`/campaigns/${campaign}/publish?platform=${platform}`, err instanceof Error ? err.message : 'Could not publish.');
+  }
+  redirect(`/campaigns/${campaign}/publish?platform=${platform}&sent=1`);
 }

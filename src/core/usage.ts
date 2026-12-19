@@ -13,8 +13,20 @@ export interface Usage {
 
 const RENEWAL_GRACE_MS = 3 * 86_400_000;
 
+/**
+ * Paid plans are switched off while Craft is being tested (AIADS_PLANS=on brings them back). Every business then works
+ * on a free "testing" plan, still with a monthly AI allowance (AIADS_TEST_AI_CAP_USD, default $20) so one runaway loop
+ * or curious tester cannot run up a large AI bill.
+ */
+export const plansEnabled = () => process.env.AIADS_PLANS === 'on';
+const testCapMicro = () => {
+  const usd = Number(process.env.AIADS_TEST_AI_CAP_USD ?? 20);
+  return Math.round((Number.isFinite(usd) && usd > 0 ? usd : 20) * 1_000_000);
+};
+
 /** The business's plan and how much of this period's AI allowance is spent. Spend is read from the ledger. */
 export async function usageFor(q: Q, clientId: string): Promise<Usage> {
+  if (!plansEnabled() && clientId !== 'craft_internal') return testingUsage(q, clientId);
   // renews: Paystack will charge again. Its monthly date can fall up to 3 days after the 30-day period, so a renewing
   // plan keeps working through that gap instead of lapsing the day before the card is charged.
   const sub = await q.one<{ plan_code: string; status: string; period_start: Date; period_end: Date; cap: number; renews: boolean }>(
@@ -39,4 +51,18 @@ export async function usageFor(q: Q, clientId: string): Promise<Usage> {
     ai_used_usd_micro: used,
     ai_left_usd_micro: Math.max(0, sub.cap - used),
   };
+}
+
+/** Plans off: active for everyone, with the testing allowance counted per calendar month. */
+async function testingUsage(q: Q, clientId: string): Promise<Usage> {
+  const now = new Date();
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const spent = await q.one<{ used: number }>(
+    "SELECT COALESCE(SUM(e.amount), 0)::bigint AS used FROM ledger_entries e JOIN ledger_transactions t ON t.id = e.transaction_id " +
+    "WHERE t.client_id = ? AND t.kind = 'ai_cost' AND e.account = 'expense:ai' AND e.direction = 'debit' AND t.created_at >= ?",
+    [clientId, monthStart]);
+  const cap = testCapMicro();
+  const used = Number(spent!.used);
+  return { plan: 'testing', status: 'active', active: true, period_end: monthEnd.toISOString(), ai_cap_usd_micro: cap, ai_used_usd_micro: used, ai_left_usd_micro: Math.max(0, cap - used) };
 }

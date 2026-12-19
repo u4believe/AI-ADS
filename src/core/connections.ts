@@ -61,7 +61,8 @@ export function metaAuthUrl(state: string): string {
   u.search = new URLSearchParams({
     client_id: process.env.META_APP_ID ?? '', redirect_uri: callbackUrl('meta'), state, response_type: 'code',
     // Facebook Login for Business uses a configuration made in the App Dashboard instead of a scope list.
-    ...(config ? { config_id: config } : { scope: 'ads_read' }),
+    // ads_read for results; ads_management and the Pages permissions so Craft can create the owner's ads (paused).
+    ...(config ? { config_id: config } : { scope: 'ads_read,ads_management,pages_show_list,pages_read_engagement' }),
   }).toString();
   return u.toString();
 }

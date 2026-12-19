@@ -9,6 +9,8 @@ import { Refusal, type Platform } from '../gate.ts';
 import { STAGES, StageFailure, type StageName } from './stages.ts';
 import { generateFollowups } from '../followups.ts';
 import { suggestFromMeta } from '../prefill.ts';
+import { learnPreferences, runCreative } from '../creative.ts';
+import { runPublish } from '../publish.ts';
 
 const MAX_ATTEMPTS = 3;
 
@@ -17,7 +19,8 @@ export interface Job {
   client_id: string;
   campaign_id: string | null;
   /** A campaign stage, or 'interview_followup' (business-level, no campaign). */
-  stage: StageName | 'interview_followup' | 'interview_prefill';
+  stage: StageName | 'interview_followup' | 'interview_prefill' | 'creative' | 'creative_learn' | 'publish';
+  payload?: { creative_id?: number; publication_id?: number } | null;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
   owner_message: string | null;
@@ -45,12 +48,15 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
   const job = await db.one<Job>(
     `UPDATE jobs SET status = 'running', attempts = attempts + 1, updated_at = now()
      WHERE id = (SELECT id FROM jobs WHERE status = 'queued' AND run_after <= now() ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1)
-     RETURNING id, client_id, campaign_id, stage, status, attempts, owner_message`);
+     RETURNING id, client_id, campaign_id, stage, status, attempts, owner_message, payload`);
   if (!job) return false;
 
   try {
     if (job.stage === 'interview_followup') await generateFollowups(db, gateway, job.client_id);
     else if (job.stage === 'interview_prefill') await suggestFromMeta(db, gateway, job.client_id);
+    else if (job.stage === 'creative') await runCreative(db, gateway, job.client_id, Number(job.payload?.creative_id));
+    else if (job.stage === 'creative_learn') await learnPreferences(db, gateway, job.client_id);
+    else if (job.stage === 'publish') await runPublish(db, job.client_id, Number(job.payload?.publication_id));
     else await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id! });
     await db.run("UPDATE jobs SET status = 'done', updated_at = now() WHERE id = ?", [job.id]);
   } catch (err) {

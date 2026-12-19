@@ -150,7 +150,7 @@ test('Meta: Facebook sign-in, a long-lived token, the ad account checked from Me
   const api = platforms();
   const url = new URL(await startConnection(p.db, 'demo', 'meta'));
   assert.equal(url.origin + url.pathname, 'https://www.facebook.com/v27.0/dialog/oauth');
-  assert.deepEqual([url.searchParams.get('scope'), url.searchParams.get('response_type'), url.searchParams.get('redirect_uri')], ['ads_read', 'code', 'https://craft.test/api/connections/meta/callback']);
+  assert.deepEqual([url.searchParams.get('scope'), url.searchParams.get('response_type'), url.searchParams.get('redirect_uri')], ['ads_read,ads_management,pages_show_list,pages_read_engagement', 'code', 'https://craft.test/api/connections/meta/callback']);
   process.env.META_LOGIN_CONFIG_ID = 'cfg_9';
   const withConfig = new URL(await startConnection(p.db, 'demo', 'meta'));
   assert.deepEqual([withConfig.searchParams.get('config_id'), withConfig.searchParams.get('scope')], ['cfg_9', null], 'Login for Business uses its configuration instead of a scope');

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { listPlans } from '../core/billing.ts';
+import { plansEnabled } from '../core/usage.ts';
 import { APP_NAME } from '../web/brand.ts';
 import { HeroCards, SamplePackage } from '../web/components/landing.tsx';
 import { Eyebrow, Logo, Mark, Notice } from '../web/components/ui.tsx';
@@ -111,6 +112,7 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
         </div>
       </section>
 
+      {plansEnabled() ? (
       <section id="pricing" className="border-t border-line/80 bg-[#161619] px-6 py-28">
         <div className="mx-auto max-w-[960px]">
           <div className="mx-auto mb-14 max-w-[580px] text-center">
@@ -151,6 +153,16 @@ export default async function Landing({ searchParams }: { searchParams: Promise<
           <p className="mt-8 text-center text-[13px] text-muted">Secure payments by <strong className="font-semibold text-sky-400">Paystack</strong> · Card, bank transfer or USSD</p>
         </div>
       </section>
+      ) : (
+        <section id="pricing" className="border-t border-line/80 bg-[#161619] px-6 py-28">
+          <div className="mx-auto max-w-[580px] text-center">
+            <Eyebrow>Pricing</Eyebrow>
+            <h2 className="mt-3 text-[clamp(30px,4vw,42px)] leading-[1.1] font-bold tracking-[-0.025em] text-balance text-white">Free while we test.</h2>
+            <p className="mt-3.5 leading-relaxed text-pretty text-muted">Craft is being tested with its first businesses. Every feature is open, with no card needed. You still pay the ad platforms directly — Craft never touches your ad budget.</p>
+            <Link href={session ? '/dashboard' : '/login?signup=1'} className="mt-8 inline-flex rounded-full bg-white px-6 py-3 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">{session ? 'Go to your dashboard' : 'Start free'}</Link>
+          </div>
+        </section>
+      )}
 
       <section className="px-6 py-28">
         <div className="relative mx-auto flex max-w-[1120px] flex-col items-center gap-5 overflow-hidden rounded-[32px] border border-line px-6 py-[clamp(48px,7vw,88px)] text-center bg-[radial-gradient(circle_at_50%_0%,rgba(236,72,153,0.2),rgba(251,146,60,0.06)_45%,#18181B_75%)]">
