@@ -6,7 +6,7 @@
 import { join } from 'node:path';
 import { createGateway } from '../../core/ai/gateway.ts';
 import { providersFromEnv } from '../../core/ai/providers.ts';
-import { migrate, openDb, serviceSchemaNames, type Db } from '../../core/db.ts';
+import { migrate, onCoreServer, openDb, serviceSchemaNames, type Db } from '../../core/db.ts';
 import { migrationsDir } from '../../core/root.ts';
 import { bus } from '../../platform/bus.ts';
 import { startLoops } from '../../platform/runner.ts';
@@ -43,11 +43,15 @@ export function startMediaWorker(db: Db, gateway: ReturnType<typeof createGatewa
 
 if (import.meta.main) {
   const db = openMediaDb();
-  await migrateMedia(db);
-  for (let i = 0; !(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'creatives'")); i++) {
-    if (i === 0) console.log('media: waiting for core to move the media tables (start the web app or worker once)…');
-    await new Promise((r) => setTimeout(r, 3000));
+  // On core's server, media's tables arrive from core's migration 022: wait for them. On its own database, media
+  // creates them itself (migrations/media/000_tables.sql).
+  if (onCoreServer(process.env.MEDIA_DATABASE_URL)) {
+    for (let i = 0; !(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'creatives'").catch(() => undefined)); i++) {
+      if (i === 0) console.log('media: waiting for core to move the media tables (start the web app or worker once)…');
+      await new Promise((r) => setTimeout(r, 3000));
+    }
   }
+  await migrateMedia(db);
   const fake = process.env.AIADS_FAKE_AI === '1' && process.env.NODE_ENV !== 'production';
   const gateway = createGateway(db, providersFromEnv({ fake }));
   const { ensureBucket } = await import('./store.ts');

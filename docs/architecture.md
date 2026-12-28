@@ -46,6 +46,22 @@ other service's contract, or reacts to its events.
 - The Paystack webhook still arrives at core (`/api/paystack/webhook`, unchanged for Paystack) and is handed to billing
   as it arrived; billing checks Paystack's signature itself.
 
+## Moving a service to a database of its own
+
+Each service can run on its own database (for example its own Supabase project, in the same organization):
+- **Fresh databases build themselves.** `migrations/<service>/000_tables.sql` creates every table the service needs
+  (billing also its plans, ledger guards and internal account), only where missing, so it changes nothing on the
+  shared server.
+- **The service knows where it is.** On core's server (same host, port and database, whatever login) it waits for
+  core's migrations to move its tables, then migrates; on a database of its own it migrates straight away.
+- **Moving existing data**, one service at a time, in a quiet hour:
+  1. Back up. Create the new project. Stop that service (in one-process mode, the web app and worker).
+  2. `SOURCE_URL=<shared> TARGET_URL=<new> scripts/move-service-db.sh billing` copies the schema and compares every
+     table's row count (and, for billing, that the ledger balances). It refuses a target that already has the tables.
+  3. Set `BILLING_DATABASE_URL` (or `MEDIA_…`, `CONNECTIONS_…`) to the new address on Railway, and start the service.
+  4. Check /admin/sli. Keep the old schema on the shared server for a week, then drop it.
+- **Suggested order:** connections (security), billing (money), then media. Core stays on the original project.
+
 ## Keeping the big tables and files in check
 
 - **Media files live in Supabase Storage** once `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set: a private

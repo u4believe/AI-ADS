@@ -4,7 +4,7 @@
  * CRAFT_SERVICE_SECRET, AIADS_TOKEN_KEY, and the platforms' app ids and secrets).
  */
 import { join } from 'node:path';
-import { migrate, openDb, serviceSchemaNames, type Db } from '../../core/db.ts';
+import { migrate, onCoreServer, openDb, serviceSchemaNames, type Db } from '../../core/db.ts';
 import { migrationsDir } from '../../core/root.ts';
 import { bus } from '../../platform/bus.ts';
 import { setServiceName } from '../../platform/observe.ts';
@@ -27,11 +27,15 @@ export const connectionsTimed = (db: Db) => [
 if (import.meta.main) {
   setServiceName('connections');
   const db = openConnectionsDb();
-  await migrateConnections(db);
-  for (let i = 0; !(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'ad_connections'")); i++) {
-    if (i === 0) console.log('connections: waiting for core to move the connection tables (start the web app or worker once)…');
-    await new Promise((r) => setTimeout(r, 3000));
+  // On core's server, the tables arrive from core's migration 024: wait for them. On its own database, the service
+  // creates them itself (migrations/connections/000_tables.sql).
+  if (onCoreServer(process.env.CONNECTIONS_DATABASE_URL)) {
+    for (let i = 0; !(await db.one("SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'ad_connections'").catch(() => undefined)); i++) {
+      if (i === 0) console.log('connections: waiting for core to move the connection tables (start the web app or worker once)…');
+      await new Promise((r) => setTimeout(r, 3000));
+    }
   }
+  await migrateConnections(db);
   const port = Number(process.env.PORT ?? 4400);
   startConnectionsServer(new LocalConnections(db), port);
   startLoops({ service: 'connections', db, bus: bus(), handlers: connectionHandlers(db), timed: connectionsTimed(db) });

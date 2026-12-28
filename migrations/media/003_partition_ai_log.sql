@@ -2,6 +2,8 @@
 DO $$
 DECLARE m date; first date; last date := date_trunc('month', now() + interval '3 months')::date;
 BEGIN
+  -- Already split by month (a new database made by 000_tables.sql): nothing to do.
+  IF (SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = 'ai_requests' AND n.nspname = current_schema()) = 'p' THEN RETURN; END IF;
   ALTER TABLE ai_requests RENAME TO ai_requests_unpartitioned;
   ALTER INDEX ai_requests_pkey RENAME TO ai_requests_unpartitioned_pkey;
   ALTER SEQUENCE ai_requests_id_seq OWNED BY NONE;

@@ -102,6 +102,17 @@ export async function migrate(db: Db, o: { dir?: string; schema?: string; names?
 export const now = (): string => new Date().toISOString();
 
 /**
+ * Whether a service's database address points at core's database server (the shared setup), whatever login it uses.
+ * A service on a database of its own creates its own tables; on the shared server it waits for core to move them.
+ */
+export function onCoreServer(serviceUrl: string | undefined, coreUrl: string | undefined = process.env.DATABASE_URL): boolean {
+  const key = (u: string | undefined) => {
+    try { const x = new URL(u ?? defaultDatabaseUrl()); return `${x.hostname}:${x.port || '5432'}${x.pathname}`; } catch { return u ?? ''; }
+  };
+  return key(serviceUrl ?? coreUrl) === key(coreUrl);
+}
+
+/**
  * The schema each service keeps its tables in. Core uses the connection's default (public in production, or the test
  * run's schema); billing and media use "billing" and "media", or "<test schema>_billing" and so on in a test run.
  */

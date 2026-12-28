@@ -2,7 +2,7 @@
  * The billing service: plans, Paystack, the ledger and AI allowances, with its own schema and login.
  * Run with: npm run billing (PORT, BILLING_DATABASE_URL or DATABASE_URL, REDIS_URL, CRAFT_SERVICE_SECRET).
  */
-import { migrate, openDb, serviceSchemaNames } from '../../core/db.ts';
+import { migrate, onCoreServer, openDb, serviceSchemaNames } from '../../core/db.ts';
 import { migrationsDir } from '../../core/root.ts';
 import { join } from 'node:path';
 import { bus } from '../../platform/bus.ts';
@@ -34,8 +34,10 @@ export function billingTimed(db: ReturnType<typeof openBillingDb>) {
 
 if (import.meta.main) {
   const db = openBillingDb();
+  // On core's server, billing's tables are moved there by core's migration 021: wait for it, then migrate. On a
+  // database of its own, billing creates its tables itself (migrations/billing/000_tables.sql).
+  if (onCoreServer(process.env.BILLING_DATABASE_URL)) await waitForTables(db);
   await migrateBilling(db);
-  await waitForTables(db);
   const port = Number(process.env.PORT ?? 4100);
   startBillingServer(new LocalBilling(db), port);
   startLoops({ service: 'billing', db, bus: bus(), handlers: billingHandlers(db), timed: billingTimed(db) });

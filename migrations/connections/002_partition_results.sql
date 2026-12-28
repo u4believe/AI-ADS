@@ -3,6 +3,8 @@
 DO $$
 DECLARE m date; first date; last date := date_trunc('month', now() + interval '3 months')::date;
 BEGIN
+  -- Already split by month (a new database made by 000_tables.sql): nothing to do.
+  IF (SELECT c.relkind FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relname = 'connected_ad_results' AND n.nspname = current_schema()) = 'p' THEN RETURN; END IF;
   ALTER TABLE connected_ad_results RENAME TO connected_ad_results_unpartitioned;
   ALTER INDEX connected_ad_results_pkey RENAME TO connected_ad_results_unpartitioned_pkey;
   
