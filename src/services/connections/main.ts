@@ -9,6 +9,7 @@ import { migrationsDir } from '../../core/root.ts';
 import { bus } from '../../platform/bus.ts';
 import { setServiceName } from '../../platform/observe.ts';
 import { startLoops } from '../../platform/runner.ts';
+import { partitionUpkeep, RESULTS_MONTHS } from '../../platform/partitions.ts';
 import { LocalConnections } from './api.ts';
 import { syncAllConnections } from './connections.ts';
 import { connectionHandlers } from './handlers.ts';
@@ -18,7 +19,10 @@ export const openConnectionsDb = () => openDb(process.env.CONNECTIONS_DATABASE_U
 export const migrateConnections = (db: Db) => migrate(db, { dir: join(migrationsDir(), 'connections'), schema: serviceSchemaNames().connections });
 
 /** Once a day: each connected account's results. */
-export const connectionsTimed = (db: Db) => [{ name: 'daily results', everyMs: 24 * 60 * 60_000, run: () => syncAllConnections(db) }];
+export const connectionsTimed = (db: Db) => [
+  partitionUpkeep(db, 'connected_ad_results', RESULTS_MONTHS),
+  { name: 'daily results', everyMs: 24 * 60 * 60_000, run: () => syncAllConnections(db) },
+];
 
 if (import.meta.main) {
   setServiceName('connections');

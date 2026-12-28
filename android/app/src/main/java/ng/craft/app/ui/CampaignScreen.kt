@@ -18,16 +18,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import ng.craft.app.data.Api
 import ng.craft.app.data.Campaign
 
 /**
- * One campaign, step by step. While Craft writes, the screen checks every few seconds (and a notification arrives
- * when the step is done); when it is the owner's turn, it shows the choice to make.
+ * One campaign, step by step. While Craft writes, the screen checks now and then; with notifications set up it checks
+ * rarely (every 20 seconds) and reloads the moment the "ready" notification arrives, which saves the phone's data and
+ * Craft's servers. When it is the owner's turn, it shows the choice to make.
  */
 @Composable
-fun CampaignScreen(api: Api, id: String, onBack: () -> Unit, openPackage: () -> Unit) {
+fun CampaignScreen(api: Api, id: String, campaignChanged: SharedFlow<String>, pushOn: Boolean, onBack: () -> Unit, openPackage: () -> Unit) {
     val scope = rememberCoroutineScope()
     var c by remember { mutableStateOf<Campaign?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -37,7 +39,8 @@ fun CampaignScreen(api: Api, id: String, onBack: () -> Unit, openPackage: () -> 
     LaunchedEffect(reload) {
         try { c = api.campaign(id); error = null } catch (e: Exception) { error = e.message }
     }
-    LaunchedEffect(c?.owner_action, reload) { if (c?.owner_action == "wait") { delay(4000); reload++ } }
+    LaunchedEffect(c?.owner_action, reload) { if (c?.owner_action == "wait") { delay(if (pushOn) 20_000 else 8_000); reload++ } }
+    LaunchedEffect(id) { campaignChanged.collect { changed -> if (changed == id) reload++ } }
 
     fun act(block: suspend () -> Unit) = scope.launch {
         busy = true; error = null

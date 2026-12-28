@@ -92,6 +92,21 @@ test('core reaches billing over signed HTTP with the same answers as in one proc
   assert.deepEqual(await remote.paystackWebhook('{"event":"charge.success"}', 'forged'), { ok: false });
 });
 
+test('the allowance answer is reused for a few seconds, so most AI calls need no call to billing; a plan change asks again', async () => {
+  let calls = 0;
+  const counting = (async (url: string, init: RequestInit) => { if (String(url).includes('/usage')) calls++; return fetch(url, init); }) as typeof fetch;
+  const remote = new HttpBilling(base, 'core', counting);
+  await Promise.all([remote.usage('demo'), remote.usage('demo'), remote.usage('demo')]);
+  await remote.usage('demo');
+  assert.equal(calls, 1, 'four checks, one request');
+  await remote.grantPlan('demo', 'starter');
+  await remote.usage('demo');
+  assert.equal(calls, 2, 'after a plan change the next check asks billing again');
+  process.env.BILLING_USAGE_CACHE_SECONDS = '0';
+  try { await remote.usage('demo'); await remote.usage('demo'); } finally { delete process.env.BILLING_USAGE_CACHE_SECONDS; }
+  assert.equal(calls, 4, 'the cache can be switched off');
+});
+
 test('unsigned, forged or stale calls are refused; a refusal keeps its plain message', async () => {
   const plain = await fetch(`${base}/usage?client=demo`);
   assert.equal(plain.status, 401);

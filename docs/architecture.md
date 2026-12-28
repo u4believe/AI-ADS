@@ -46,6 +46,18 @@ other service's contract, or reacts to its events.
 - The Paystack webhook still arrives at core (`/api/paystack/webhook`, unchanged for Paystack) and is handed to billing
   as it arrived; billing checks Paystack's signature itself.
 
+## Keeping the big tables and files in check
+
+- **Media files live in Supabase Storage** once `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are set: a private
+  bucket (`MEDIA_BUCKET`) is created on start, and `npm run media:move-files` moves files still in the database there.
+- **The AI request logs and connected accounts' daily results are split by month** (Postgres partitions). Each day the
+  owning service adds the next months and drops whole months past their retention (`AIADS_AI_LOG_MONTHS`, default
+  13; `AIADS_RESULTS_MONTHS`, default 25). Costs stay in billing's ledger for good; only the detailed log goes.
+- **The allowance check is cached for 5 seconds** when billing runs apart (`BILLING_USAGE_CACHE_SECONDS`), so most AI
+  calls need no call to billing; a business can go over its allowance by the calls of those few seconds.
+- **The app checks a running campaign every 20 seconds** instead of every 4, and reloads the moment the "ready" push
+  notification arrives (every 8 seconds when push is not set up).
+
 ## Tokens stay with the connections service
 
 Ad-account tokens are only ever decrypted by the connections service (`AIADS_TOKEN_KEY` lives there alone once it runs

@@ -20,6 +20,8 @@ class CraftMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        // Tell an open campaign screen to reload now, instead of waiting for its next check.
+        message.data["campaign_id"]?.let { (application as CraftApp).campaignChanged.tryEmit(it) }
         val n = message.notification ?: return
         val open = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP

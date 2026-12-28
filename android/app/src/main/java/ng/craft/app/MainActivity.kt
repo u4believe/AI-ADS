@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         readIntent(intent)
         val app = application as CraftApp
-        setContent { CraftRoot(app.api, openCampaign, onSignedIn = ::afterSignIn) }
+        setContent { CraftRoot(app.api, openCampaign, app.campaignChanged, app.pushConfigured, onSignedIn = ::afterSignIn) }
     }
 
     override fun onNewIntent(intent: Intent) {

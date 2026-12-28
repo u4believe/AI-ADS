@@ -49,3 +49,22 @@ export async function deleteBytes(keys: (string | null | undefined)[], fetchImpl
     method: 'DELETE', headers: { Authorization: `Bearer ${c.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: list }),
   }).catch(() => {});
 }
+
+/**
+ * Makes sure the private bucket exists (created on first start, never public). Returns false when object storage is
+ * not set up, so files stay in the database.
+ */
+export async function ensureBucket(fetchImpl: typeof fetch = fetch): Promise<boolean> {
+  const c = cfg();
+  if (!c) return false;
+  const h = { Authorization: `Bearer ${c.key}`, 'Content-Type': 'application/json' };
+  const got = await fetchImpl(`${c.url}/storage/v1/bucket/${c.bucket}`, { headers: h });
+  if (got.ok) {
+    const b = await got.json().catch(() => ({})) as { public?: boolean };
+    if (b.public) throw new Error(`The storage bucket "${c.bucket}" is public. Make it private in Supabase: owners' pictures must not be open to anyone with the link.`);
+    return true;
+  }
+  const made = await fetchImpl(`${c.url}/storage/v1/bucket`, { method: 'POST', headers: h, body: JSON.stringify({ id: c.bucket, name: c.bucket, public: false, file_size_limit: 100 * 1024 * 1024 }) });
+  if (!made.ok && made.status !== 409) throw new Error(`Could not create the storage bucket: HTTP ${made.status} ${(await made.text()).slice(0, 200)}`);
+  return true;
+}

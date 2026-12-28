@@ -116,20 +116,47 @@ export class LocalBilling implements BillingApi {
 
 const enc = encodeURIComponent;
 
+/**
+ * How long a business's allowance answer is reused before asking billing again (BILLING_USAGE_CACHE_SECONDS, default 5).
+ * Most AI calls then need no call to billing at all; the trade-off is that a business can go over its allowance by the
+ * cost of the calls made in those few seconds. Plans change rarely, so their list is kept for a minute.
+ */
+const USAGE_TTL_MS = () => Math.max(0, Number(process.env.BILLING_USAGE_CACHE_SECONDS ?? 5)) * 1000;
+const PLANS_TTL_MS = 60_000;
+
 export class HttpBilling implements BillingApi {
   private call: ReturnType<typeof serviceClient>;
+  private usageCache = new Map<string, { at: number; value: Promise<Usage> }>();
+  private plansCache: { at: number; value: Promise<Plan[]> } | null = null;
   constructor(base: string, caller = 'core', fetchImpl?: typeof fetch) { this.call = serviceClient(base, caller, fetchImpl); }
-  usage(clientId: string) { return this.call<Usage>('GET', `/usage?client=${enc(clientId)}`); }
+  usage(clientId: string) {
+    const hit = this.usageCache.get(clientId);
+    if (hit && Date.now() - hit.at < USAGE_TTL_MS()) return hit.value;
+    // Callers asking at the same moment share one request; a failed answer is never kept.
+    const value = this.call<Usage>('GET', `/usage?client=${enc(clientId)}`);
+    this.usageCache.set(clientId, { at: Date.now(), value });
+    value.catch(() => this.usageCache.delete(clientId));
+    if (this.usageCache.size > 20_000) this.usageCache.clear();
+    return value;
+  }
+  /** A payment or a plan change makes the next allowance check ask billing again. */
+  forget(clientId: string) { this.usageCache.delete(clientId); }
   async planLimit(clientId: string) { return (await this.call<{ limit: { allowed: number; period_start: string } | null }>('GET', `/plan-limit?client=${enc(clientId)}`)).limit; }
-  async plans() { return (await this.call<{ plans: Plan[] }>('GET', '/plans')).plans; }
+  plans() {
+    if (this.plansCache && Date.now() - this.plansCache.at < PLANS_TTL_MS) return this.plansCache.value;
+    const value = this.call<{ plans: Plan[] }>('GET', '/plans').then((r) => r.plans);
+    this.plansCache = { at: Date.now(), value };
+    value.catch(() => { this.plansCache = null; });
+    return value;
+  }
   startCheckout(o: { clientId: string; email: string; planCode: string; callbackUrl: string }) { return this.call<{ url: string; reference: string }>('POST', '/checkout', o); }
   async payment(clientId: string, reference: string) { return (await this.call<{ payment: Payment | null }>('GET', `/payment?client=${enc(clientId)}&reference=${enc(reference)}`)).payment; }
   async renewal(clientId: string) { return (await this.call<{ renewal: Renewal | null }>('GET', `/renewal?client=${enc(clientId)}`)).renewal; }
-  async cancelRenewal(clientId: string) { return (await this.call<{ stopped: number }>('POST', '/renewal/cancel', { clientId })).stopped; }
+  async cancelRenewal(clientId: string) { this.forget(clientId); return (await this.call<{ stopped: number }>('POST', '/renewal/cancel', { clientId })).stopped; }
   async resumeRenewal(clientId: string) { return (await this.call<{ resumed: boolean }>('POST', '/renewal/resume', { clientId })).resumed; }
   async updateCardLink(clientId: string) { return (await this.call<{ link: string | null }>('POST', '/renewal/card-link', { clientId })).link; }
-  paystackWebhook(raw: string, signature: string | null) { return this.call<{ ok: boolean; result?: WebhookResult }>('POST', '/paystack/webhook', { raw, signature }); }
-  grantPlan(clientId: string, planCode: string, o: { simulatePayment?: boolean } = {}) { return this.call<{ reference: string }>('POST', '/dev/grant-plan', { clientId, planCode, ...o }); }
+  paystackWebhook(raw: string, signature: string | null) { this.usageCache.clear(); return this.call<{ ok: boolean; result?: WebhookResult }>('POST', '/paystack/webhook', { raw, signature }); }
+  grantPlan(clientId: string, planCode: string, o: { simulatePayment?: boolean } = {}) { this.forget(clientId); return this.call<{ reference: string }>('POST', '/dev/grant-plan', { clientId, planCode, ...o }); }
   async overview() { return (await this.call<{ businesses: BusinessBilling[] }>('GET', '/overview')).businesses; }
   async trialBalance() { return (await this.call<{ rows: { account: string; currency: Currency; balance: number }[] }>('GET', '/trial-balance')).rows; }
   async slis() { return (await this.call<{ slis: Sli[] }>('GET', '/slis')).slis; }

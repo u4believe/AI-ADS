@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { coreHandlers } from './core/handlers.ts';
 import { checkSlos } from './core/alerts.ts';
 import { pruneActivity } from './core/activity.ts';
+import { AI_LOG_MONTHS, partitionUpkeep } from './platform/partitions.ts';
 import { billingIsLocal, connectionsIsLocal, localBillingDb, localConnectionsDb, localMediaDb, mediaIsLocal } from './core/services.ts';
 import { connectionHandlers } from './services/connections/handlers.ts';
 import { connectionsTimed } from './services/connections/main.ts';
@@ -56,9 +57,14 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { 
 
 // Events: core sends its outbox and handles what others send it. In one-process mode billing runs here too.
 // Every five minutes: check the SLOs and email the admins about any that are missed.
-const loops = [startLoops({ service: 'core', db, bus: bus(), handlers: coreHandlers(db), timed: [{ name: 'SLO check', everyMs: 5 * 60_000, run: () => checkSlos(db) }, { name: 'usage tidy-up', everyMs: 24 * 60 * 60_000, run: () => pruneActivity(db) }] })];
+const loops = [startLoops({ service: 'core', db, bus: bus(), handlers: coreHandlers(db), timed: [{ name: 'SLO check', everyMs: 5 * 60_000, run: () => checkSlos(db) }, { name: 'usage tidy-up', everyMs: 24 * 60 * 60_000, run: () => pruneActivity(db) }, partitionUpkeep(db, 'ai_requests', AI_LOG_MONTHS)] })];
 if (billingIsLocal()) loops.push(startLoops({ service: 'billing', db: localBillingDb(), bus: bus(), handlers: billingHandlers(localBillingDb()), timed: billingTimed(localBillingDb()) }));
 // In one-process mode the media service runs here too: its events, its timed jobs and its own job queue.
+if (mediaIsLocal()) {
+  const { ensureBucket } = await import('./services/media/store.ts');
+  await ensureBucket().then((on) => console.log(`aiads worker: media files ${on ? 'go to object storage' : 'stay in the database (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase Storage)'}`))
+    .catch((err) => console.error(`aiads worker: object storage: ${err.message}`));
+}
 const mediaWorker = mediaIsLocal() ? startMediaWorker(localMediaDb(), createGateway(localMediaDb(), providers)) : null;
 if (mediaIsLocal()) loops.push(startLoops({ service: 'media', db: localMediaDb(), bus: bus(), handlers: mediaHandlers(localMediaDb()), timed: mediaTimed(localMediaDb()) }));
 if (connectionsIsLocal()) loops.push(startLoops({ service: 'connections', db: localConnectionsDb(), bus: bus(), handlers: connectionHandlers(localConnectionsDb()), timed: connectionsTimed(localConnectionsDb()) }));

@@ -11,6 +11,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.layout.fillMaxSize
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import ng.craft.app.data.Api
 
 /** The screens, in the order an owner meets them. */
@@ -24,7 +25,7 @@ sealed interface Route {
 
 /** Signed out: the sign-in screen. Signed in: a simple back stack of screens, starting at Home. */
 @Composable
-fun CraftRoot(api: Api, openCampaign: MutableStateFlow<String?>, onSignedIn: () -> Unit) {
+fun CraftRoot(api: Api, openCampaign: MutableStateFlow<String?>, campaignChanged: SharedFlow<String>, pushOn: Boolean, onSignedIn: () -> Unit) {
     val signedIn by api.signedIn.collectAsState()
     val stack = remember { mutableStateListOf<Route>(Route.Home) }
     val fromNotification by openCampaign.collectAsState()
@@ -56,7 +57,7 @@ fun CraftRoot(api: Api, openCampaign: MutableStateFlow<String?>, onSignedIn: () 
             } else when (val r = stack.last()) {
                 Route.Home -> HomeScreen(api, go)
                 Route.Interview -> InterviewScreen(api, onDone = back)
-                is Route.Campaign -> CampaignScreen(api, r.id, onBack = back, openPackage = { go(Route.Package(r.id)) })
+                is Route.Campaign -> CampaignScreen(api, r.id, campaignChanged, pushOn, onBack = back, openPackage = { go(Route.Package(r.id)) })
                 is Route.Package -> PackageScreen(api, r.id, onBack = back)
                 Route.Results -> ResultsScreen(api, onBack = back)
             }

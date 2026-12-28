@@ -9,6 +9,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import ng.craft.app.data.Api
@@ -19,6 +20,8 @@ class CraftApp : Application() {
     lateinit var api: Api
         private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    /** Campaigns a push notification just said have changed: an open campaign screen reloads at once. */
+    val campaignChanged = MutableSharedFlow<String>(extraBufferCapacity = 16)
 
     val pushConfigured get() = BuildConfig.FIREBASE_APP_ID.isNotBlank() && BuildConfig.FIREBASE_PROJECT_ID.isNotBlank()
 
