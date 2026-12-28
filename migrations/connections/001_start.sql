@@ -1,0 +1,1 @@
+-- The connections service's tables arrive from core's migration 024; later changes to them go here.

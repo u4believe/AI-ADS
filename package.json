@@ -2,7 +2,7 @@
   "name": "ai-ads",
   "version": "0.1.0",
   "private": true,
-  "description": "Craft — ads that sell, for Nigerian businesses: web app, campaign worker and MCP platform server",
+  "description": "Craft \u2014 ads that sell, for Nigerian businesses: web app, campaign worker and MCP platform server",
   "type": "module",
   "engines": {
     "node": ">=24"
@@ -23,7 +23,12 @@
     "typecheck": "tsc --noEmit",
     "import-ads": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/import-ads.ts",
     "library": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/library.ts",
-    "meta": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/meta.ts"
+    "meta": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/meta.ts",
+    "billing": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/billing/main.ts",
+    "media": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/media/main.ts",
+    "mobile-api": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/mobile/main.ts",
+    "api:spec": "node --disable-warning=ExperimentalWarning src/services/mobile/contract.ts",
+    "connections": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/connections/main.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.9.0",
@@ -34,6 +39,7 @@
     "pg": "8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "redis": "^6.4.0",
     "sharp": "^0.35.6",
     "tailwindcss": "4.3.5",
     "zod": "4.6.7"

@@ -42,10 +42,14 @@ export interface Db extends Q {
 
 export const defaultDatabaseUrl = () => process.env.DATABASE_URL ?? 'postgres://aiads:aiads@127.0.0.1:5433/aiads';
 
-/** Connects to Postgres. `schema` isolates a test run inside the same database. */
-export function openDb(url: string = defaultDatabaseUrl(), schema: string | undefined = process.env.AIADS_DB_SCHEMA): Db {
+/**
+ * Connects to Postgres. `schema` isolates a test run inside the same database. A service other than core passes
+ * `{ only: true }`: its connection sees its own schema and nothing else, so it cannot read another service's tables.
+ */
+export function openDb(url: string = defaultDatabaseUrl(), schema: string | undefined = process.env.AIADS_DB_SCHEMA, o: { only?: boolean; max?: number } = {}): Db {
   if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error('Invalid schema name');
-  const pool = new pg.Pool({ connectionString: url, max: 10, options: schema ? `-c search_path=${schema},public` : undefined });
+  const searchPath = schema ? (o.only ? schema : `${schema},public`) : undefined;
+  const pool = new pg.Pool({ connectionString: url, max: o.max ?? 10, options: searchPath ? `-c search_path=${searchPath}` : undefined });
   return {
     ...wrap(pool),
     async tx(fn) {
@@ -66,15 +70,22 @@ export function openDb(url: string = defaultDatabaseUrl(), schema: string | unde
   };
 }
 
-/** Applies any migration in /migrations that has not run yet. Safe to run on every start. */
-export async function migrate(db: Db): Promise<string[]> {
-  const dir = migrationsDir();
+/**
+ * Applies any migration not run yet. Safe to run on every start. Core's migrations are in /migrations; another
+ * service's in /migrations/<service>, recorded in its own schema. In the SQL, {{billing}}, {{media}} and {{core}}
+ * stand for those services' schema names (test runs use their own names).
+ */
+export async function migrate(db: Db, o: { dir?: string; schema?: string; names?: Record<string, string> } = {}): Promise<string[]> {
+  const dir = o.dir ?? migrationsDir();
+  const names: Record<string, string> = o.names ?? serviceSchemaNames();
+  const fill = (sql: string) => sql.replace(/\{\{(billing|media|connections|core)\}\}/g, (_, k: string) => `"${names[k]}"`);
+  if (o.schema) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${o.schema}"`);
   await db.run('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
   const done = new Set((await db.all<{ name: string }>('SELECT name FROM schema_migrations')).map((r) => r.name));
   const applied: string[] = [];
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.sql')).sort()) {
     if (done.has(file)) continue;
-    const sql = readFileSync(join(dir, file), 'utf8');
+    const sql = fill(readFileSync(join(dir, file), 'utf8'));
     // The web app and the worker both migrate on start: a lock makes the second wait, then see the file is done.
     const ran = await db.tx(async (q) => {
       await q.run('SELECT pg_advisory_xact_lock(7104202)');
@@ -89,3 +100,11 @@ export async function migrate(db: Db): Promise<string[]> {
 }
 
 export const now = (): string => new Date().toISOString();
+
+/**
+ * The schema each service keeps its tables in. Core uses the connection's default (public in production, or the test
+ * run's schema); billing and media use "billing" and "media", or "<test schema>_billing" and so on in a test run.
+ */
+export function serviceSchemaNames(base: string | undefined = process.env.AIADS_DB_SCHEMA): Record<'core' | 'billing' | 'media' | 'connections', string> {
+  return { core: base ?? 'public', billing: base ? `${base}_billing` : 'billing', media: base ? `${base}_media` : 'media', connections: base ? `${base}_connections` : 'connections' };
+}

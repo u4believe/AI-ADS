@@ -11,6 +11,7 @@
  * + GOOGLE_CLOUD_PROJECT). The breakdown uses the worker's AI settings (OPENROUTER_API_KEY / ANTHROPIC_API_KEY, or AIADS_FAKE_AI=1).
  * Nigerian ads are saved by hand in the back office (Back office → Ad library): no official source has them.
  */
+import { migrateAll } from './core/services.ts';
 import { join } from 'node:path';
 import { createGateway, routingProblems } from './core/ai/gateway.ts';
 import { providersFromEnv } from './core/ai/providers.ts';
@@ -24,7 +25,7 @@ const [command, ...rest] = process.argv.slice(2);
 const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 const list = (name: string, fallback: string[] = []) => flag(name)?.split(',').map((s) => s.trim()).filter(Boolean) ?? fallback;
 const db = openDb();
-await migrate(db);
+await migrateAll(db);
 
 const printReport = (r: { source: string; saved: number; updated: number; note?: string }) =>
   console.log(`✔ ${r.source}: ${r.saved} new ads, ${r.updated} updated${r.note ? ` · ${r.note}` : ''}`);

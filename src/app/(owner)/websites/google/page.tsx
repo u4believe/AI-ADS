@@ -4,6 +4,7 @@ import { AutoRefresh } from '../../../../web/components/client.tsx';
 import { Steps } from '../../../../web/components/websites.tsx';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page } from '../../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../../web/server.ts';
+import { connections, media } from '../../../../core/services.ts';
 
 const small = `${inputClass.replace('w-full ', '')} w-full py-2 text-sm`;
 
@@ -12,11 +13,11 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
   const s = await requireOwner();
   const { error, sent } = await searchParams;
   const d = await db();
-  const conn = await d.one<{ account_name: string; currency: string | null }>("SELECT account_name, currency FROM ad_connections WHERE client_id = ? AND platform = 'google_ads' AND status = 'connected' AND account_id IS NOT NULL", [s.clientId]);
+  const conn = (await connections().list(s.clientId)).find((c) => c.platform === 'google_ads' && c.status === 'connected' && c.account_id);
   const sites = await d.all<{ domain: string; quality_score: number }>(
     `SELECT DISTINCT ON (domain) domain, quality_score FROM site_reports WHERE client_id = ? AND report->'assessment'->'availableRoutes' @> '[{"id":"google_ads_placement"}]'::jsonb
        AND verdict NOT IN ('avoid', 'cannot_buy') ORDER BY domain, created_at DESC`, [s.clientId]);
-  const sets = await d.all<{ id: number; headline: string }>("SELECT id, headline FROM banner_sets WHERE client_id = ? AND status = 'ready' ORDER BY created_at DESC LIMIT 10", [s.clientId]);
+  const sets = (await media().bannerSets(s.clientId, { ready: true })).slice(0, 10);
   const runs = await d.all<any>("SELECT id, status, error, settings, created, to_char(created_at, 'DD Mon, HH24:MI') AS at FROM web_campaigns WHERE client_id = ? ORDER BY created_at DESC LIMIT 10", [s.clientId]);
   const profile = Object.fromEntries((await d.all<{ question: string; answer: string }>("SELECT question, answer FROM interview_answers WHERE client_id = ? AND question IN ('converts_where', 'monthly_ad_budget_ngn')", [s.clientId])).map((x) => [x.question, x.answer]));
   const budget = profile.monthly_ad_budget_ngn && conn?.currency === 'NGN' ? Math.max(1000, Math.round(Number(profile.monthly_ad_budget_ngn) / 30 / 100) * 100) : '';

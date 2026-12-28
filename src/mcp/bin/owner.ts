@@ -14,6 +14,7 @@
  *
  * The business is AIADS_CLIENT_ID (default: demo).
  */
+import { migrateAll } from '../../core/services.ts';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -27,7 +28,7 @@ import { TOOLS } from '../../core/tools/index.ts';
 process.chdir(join(import.meta.dirname, '../../..'));
 
 const db = openDb();
-await migrate(db);
+await migrateAll(db);
 const platform = openPlatform(db);
 const clientId = process.env.AIADS_CLIENT_ID ?? 'demo';
 const owner: Caller = { clientId, role: 'owner_ui' };

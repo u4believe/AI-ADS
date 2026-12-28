@@ -4,7 +4,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { test } from 'node:test';
 import { requestCode } from '../src/core/auth.ts';
 import { refreshTokens, sessionForAccessToken, signInWithCode, signOut } from '../src/core/apiauth.ts';
-import { campaignView, interviewQuestions, packageSections } from '../src/core/mobileview.ts';
+import { campaignView, interviewQuestions, packageSections } from '../src/services/mobile/view.ts';
 import { notifyOwner, registerDevice, stageMessage } from '../src/core/push.ts';
 import { setup } from './helpers.ts';
 

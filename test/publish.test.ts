@@ -14,14 +14,14 @@ await p.db.run(`INSERT INTO campaigns (id, client_id, goal, copy_and_briefs) VAL
   { hook_id: 'hk_1', platform: 'tiktok', primary_text: 'Handmade totes. Tap to message us.', tiktok: { display_name: 'Kemi Leather' }, shot_list: ['x'], video_script: [] },
   { hook_id: 'hk_1', platform: 'youtube', primary_text: 'Handmade totes.', youtube: { headlines: ['Totes for work', 'Handmade', 'Lagos'], long_headlines: ['a', 'b', 'c'], descriptions: ['d', 'e', 'f'], business_name: 'Kemi Leather' }, shot_list: ['x'], video_script: [] },
 ] })]);
-const insert = async (kind: string, decision: string | null, source?: number) => (await p.db.one<{ id: number }>(
+const insert = async (kind: string, decision: string | null, source?: number) => (await p.mediaDb.one<{ id: number }>(
   `INSERT INTO creatives (client_id, campaign_id, hook_id, platform, kind, status, mime, data, decision, source_creative_id) VALUES ('demo', ?, 'hk_1', 'facebook', ?, 'ready', ?, ?, ?, ?) RETURNING id`,
   [CAMPAIGN, kind, kind === 'video' ? 'video/mp4' : 'image/png', kind === 'video' ? Buffer.from([0, 1, 2]) : placeholderPng('4:5'), decision, source ?? null]))!.id;
 const picture = await insert('image', 'accepted');
 const notKept = await insert('image', null);
 const video = await insert('video', 'accepted', picture);
 for (const platform of ['meta', 'tiktok', 'google_ads']) {
-  await p.db.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency) VALUES ('demo', ?, 'connected', ?, '[]', ?, 'Kemi', 'NGN')`,
+  await p.connectionsDb.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency) VALUES ('demo', ?, 'connected', ?, '[]', ?, 'Kemi', 'NGN')`,
     [platform, seal({ access_token: `${platform}_tok`, refresh_token: 'r', expires_at: Date.now() + 3_600_000 }), platform === 'meta' ? 'act_9' : platform === 'tiktok' ? '7001' : '1234567890']);
 }
 const base: PublishSettings = { daily_budget: 5000, start_date: '2026-12-22', age_min: 22, age_max: 45, destination: 'whatsapp', whatsapp_number: '+234 803 000 0000', page_id: 'pg_1', ads: [{ hook_id: 'hk_1', creative_id: picture }] };
@@ -91,7 +91,7 @@ test('Meta: campaign, ad set, picture, creative and ad, all paused; a failure pa
   const pub = await p.db.one<any>('SELECT status, created FROM publications WHERE id = ?', [id]);
   assert.equal(pub.status, 'done');
   assert.match(pub.created.manage_url, /adsmanager\.facebook\.com.*act=9/);
-  assert.equal((await p.db.one<{ used: boolean }>('SELECT used FROM creatives WHERE id = ?', [picture]))!.used, true, 'counts as used when learning what the owner likes');
+  assert.equal((await p.mediaDb.one<{ used: boolean }>('SELECT used FROM creatives WHERE id = ?', [picture]))!.used, true, 'counts as used when learning what the owner likes');
 });
 
 test('TikTok: Nigeria from TikTok\'s own list, ad group disabled, the video and its cover uploaded, the ad created', async () => {

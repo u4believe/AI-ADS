@@ -1,0 +1,15 @@
+# Who must review changes to each part of Craft. GitHub asks the owners below to review every pull request that
+# touches their files. Replace MOBILE_DEVELOPER below with the mobile developer's GitHub username (with the @) once
+# they join, and remove the # in front of those lines.
+
+# Everything not listed below: the web app, the back end and the services.
+*                                   @u4believe
+
+# The mobile app: owned by the mobile developer.
+# /android/                         @MOBILE_DEVELOPER
+# /ios/                             @MOBILE_DEVELOPER
+
+# The mobile API and its contract: changes need both of you, because the app and the back end must agree.
+# /src/services/mobile/             @u4believe @MOBILE_DEVELOPER
+# /src/core/ownerops.ts             @u4believe @MOBILE_DEVELOPER
+# /docs/api/                        @u4believe @MOBILE_DEVELOPER

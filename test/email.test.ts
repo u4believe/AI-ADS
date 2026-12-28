@@ -2,10 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deleteAccount, requestCode, AuthError, verifyCode } from '../src/core/auth.ts';
 import { brevoProvider, emailFromEnv, EmailError, parseFrom, resendProvider, sendEmail, smtpProvider, type EmailMessage, type EmailProvider } from '../src/core/email.ts';
-import { sendPlanReminders } from '../src/core/reminders.ts';
+import { queuePlanReminders } from '../src/services/billing/reminders.ts';
 import { setup } from './helpers.ts';
 
 const p = await setup();
+/** Billing queues the reminders; core emails them. */
+const sendPlanReminders = async (_db: unknown, o: { provider: EmailProvider; now?: Date }) => {
+  await queuePlanReminders(p.billingDb, { now: o.now });
+  await p.pump({ provider: o.provider, now: o.now ? () => o.now! : undefined });
+};
 
 /** A stand-in provider that records what it was asked to send. */
 function recorder(fail?: (m: EmailMessage) => Error | undefined): EmailProvider & { sent: EmailMessage[] } {
@@ -88,7 +93,7 @@ test('plan reminders: 3 days before the end and once after, never twice for the 
   const { userId } = await verifyAfterCode('renewer@example.com');
   const client = (await p.db.one<{ id: string }>('SELECT id FROM businesses WHERE user_id = ?', [userId]))!.id;
   const now = new Date('2026-12-16T09:00:00Z');
-  const setEnd = (iso: string) => p.db.run(
+  const setEnd = (iso: string) => p.billingDb.run(
     `INSERT INTO subscriptions (client_id, plan_code, status, period_start, period_end) VALUES (?, 'starter', 'active', ?::timestamptz - interval '30 days', ?)
      ON CONFLICT (client_id) DO UPDATE SET period_end = EXCLUDED.period_end`, [client, iso, iso]);
   const mail = recorder();

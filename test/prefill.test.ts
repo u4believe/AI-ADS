@@ -32,7 +32,7 @@ test('buttons point to where customers buy, only when the signal is clear', () =
 });
 
 test('a connected Meta account suggests answers from its own ads; the owner still saves each one', async () => {
-  await p.db.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency)
+  await p.connectionsDb.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency)
     VALUES ('demo', 'meta', 'connected', ?, '[]', 'act_77', 'Kemi Leather Ads', 'NGN')`, [seal({ access_token: 'm_tok' })]);
   await p.db.run("DELETE FROM interview_answers WHERE client_id = 'demo' AND question IN ('target_customer', 'converts_where', 'location', 'monthly_ad_budget_ngn', 'ad_platforms')");
   const before = await p.db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM interview_answers WHERE client_id = 'demo'");

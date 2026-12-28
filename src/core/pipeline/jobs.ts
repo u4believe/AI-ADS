@@ -10,9 +10,7 @@ import { Refusal, type Platform } from '../gate.ts';
 import { STAGES, StageFailure, type StageName } from './stages.ts';
 import { generateFollowups } from '../followups.ts';
 import { suggestFromMeta } from '../prefill.ts';
-import { learnPreferences, runCreative } from '../creative.ts';
 import { runPublish } from '../publish.ts';
-import { runBanners } from '../openweb/banners.ts';
 import { runDisplay } from '../openweb/display.ts';
 
 const MAX_ATTEMPTS = 3;
@@ -22,7 +20,8 @@ export interface Job {
   client_id: string;
   campaign_id: string | null;
   /** A campaign stage, or 'interview_followup' (business-level, no campaign). */
-  stage: StageName | 'interview_followup' | 'interview_prefill' | 'creative' | 'creative_learn' | 'publish' | 'banners' | 'publish_display';
+  /** Pictures, videos and banners run in the media service's own queue. */
+  stage: StageName | 'interview_followup' | 'interview_prefill' | 'publish' | 'publish_display';
   payload?: { creative_id?: number; publication_id?: number; banner_set_id?: number; web_campaign_id?: number } | null;
   status: 'queued' | 'running' | 'done' | 'failed';
   attempts: number;
@@ -57,10 +56,7 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
   try {
     if (job.stage === 'interview_followup') await generateFollowups(db, gateway, job.client_id);
     else if (job.stage === 'interview_prefill') await suggestFromMeta(db, gateway, job.client_id);
-    else if (job.stage === 'creative') await runCreative(db, gateway, job.client_id, Number(job.payload?.creative_id));
-    else if (job.stage === 'creative_learn') await learnPreferences(db, gateway, job.client_id);
     else if (job.stage === 'publish') await runPublish(db, job.client_id, Number(job.payload?.publication_id));
-    else if (job.stage === 'banners') await runBanners(db, gateway, job.client_id, Number(job.payload?.banner_set_id));
     else if (job.stage === 'publish_display') await runDisplay(db, job.client_id, Number(job.payload?.web_campaign_id));
     else await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id! });
     await db.run("UPDATE jobs SET status = 'done', updated_at = now() WHERE id = ?", [job.id]);

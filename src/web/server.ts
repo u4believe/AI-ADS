@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { sessionFor, type Session } from '../core/auth.ts';
-import { migrate, openDb, type Db } from '../core/db.ts';
+import { openDb, type Db } from '../core/db.ts';
+import { migrateAll } from '../core/services.ts';
 import { runTool, type Platform, type ToolOutcome } from '../core/gate.ts';
 import { openPlatform } from '../core/platform.ts';
 import { TOOLS } from '../core/tools/index.ts';
@@ -16,7 +17,13 @@ const g = globalThis as unknown as { __aiads?: { platform: Platform; ready: Prom
 export async function platform(): Promise<Platform> {
   if (!g.__aiads) {
     const db = openDb();
-    g.__aiads = { platform: openPlatform(db), ready: migrate(db) };
+    g.__aiads = { platform: openPlatform(db), ready: migrateAll(db) };
+    // Request counts and a heartbeat for the SLI page, once per web process.
+    void Promise.all([import('../platform/observe.ts'), import('../core/activity.ts')]).then(([{ flushStats, heartbeat }, { flushActivity }]) => {
+      setInterval(() => { void flushStats(db); void flushActivity(db); }, 60_000).unref();
+      setInterval(() => void heartbeat(db, 'web'), 30_000).unref();
+      void heartbeat(db, 'web');
+    });
   }
   await g.__aiads.ready;
   return g.__aiads.platform;

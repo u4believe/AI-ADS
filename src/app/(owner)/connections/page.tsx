@@ -1,8 +1,9 @@
 import Link from 'next/link';
-import { CONN_LABEL, CONN_PLATFORMS, connectionSetup, type ConnPlatform } from '../../../core/connections.ts';
+import { CONN_LABEL, CONN_PLATFORMS, type ConnPlatform } from '../../../services/connections/connections.ts';
+import { connections } from '../../../core/services.ts';
 import { chooseConnectionAccountAction, disconnectAction, syncConnectionAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../web/components/ui.tsx';
-import { db, requireOwner } from '../../../web/server.ts';
+import { requireOwner } from '../../../web/server.ts';
 
 const ABOUT: Record<ConnPlatform, string> = {
   meta: 'Connect the Meta ad account your Facebook and Instagram ads run from. You sign in on Facebook; Craft can only read your ads and their results, and checks your ad account is ready.',
@@ -15,15 +16,13 @@ const money = (micro: number, currency: string | null) => `${currency === 'NGN' 
 export default async function Connections({ searchParams }: { searchParams: Promise<{ error?: string; connected?: string; synced?: string; disconnected?: string; return?: string }> }) {
   const s = await requireOwner();
   const { error, connected, synced, disconnected, return: returnTo } = await searchParams;
-  const d = await db();
-  const conns = await d.all<{ platform: ConnPlatform; status: string; accounts: { id: string; name: string; currency: string | null; active?: boolean; has_payment?: boolean }[]; account_id: string | null; account_name: string | null; currency: string | null; last_synced_at: string | null; last_error: string | null; ends: string | null; ends_soon: boolean }>(
-    `SELECT platform, status, accounts, account_id, account_name, currency, to_char(last_synced_at, 'DD Mon, HH24:MI') AS last_synced_at, last_error,
-            to_char(access_ends_at, 'DD Mon YYYY') AS ends, COALESCE(access_ends_at < now() + interval '10 days', false) AS ends_soon
-       FROM ad_connections WHERE client_id = ?`, [s.clientId]);
-  const results = await d.all<{ platform: ConnPlatform; ad_id: string; ad_name: string | null; spend_micro: number; impressions: number; clicks: number; results: number }>(
-    `SELECT r.platform, r.ad_id, MAX(r.ad_name) AS ad_name, SUM(r.spend_micro)::bigint AS spend_micro, SUM(r.impressions)::bigint AS impressions, SUM(r.clicks)::bigint AS clicks, SUM(r.results)::float AS results
-       FROM connected_ad_results r JOIN ad_connections c ON c.client_id = r.client_id AND c.platform = r.platform AND c.account_id = r.account_id
-      WHERE r.client_id = ? AND r.day > current_date - 30 GROUP BY r.platform, r.ad_id ORDER BY SUM(r.spend_micro) DESC`, [s.clientId]);
+  // Connections, their results and whether each platform is set up all come from the connections service.
+  const lagos = (iso: string | null, o: Intl.DateTimeFormatOptions) => (iso ? new Date(iso).toLocaleString('en-GB', { ...o, timeZone: 'Africa/Lagos' }) : null);
+  const conns = (await connections().list(s.clientId)).map((c) => ({ ...c,
+    last_synced_at: lagos(c.last_synced_at, { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }),
+    ends: lagos(c.access_ends_at, { day: '2-digit', month: 'short', year: 'numeric' }) }));
+  const results = await connections().results(s.clientId);
+  const setups = Object.fromEntries(await Promise.all(CONN_PLATFORMS.map(async (p) => [p, await connections().setup(p)] as const)));
 
   return (
     <Page title="Connected accounts" width="max-w-4xl"
@@ -35,7 +34,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
 
       {CONN_PLATFORMS.map((p) => {
         const c = conns.find((x) => x.platform === p);
-        const setup = connectionSetup(p);
+        const setup = setups[p];
         const mine = results.filter((r) => r.platform === p);
         return (
           <Card key={p}>

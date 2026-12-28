@@ -30,7 +30,7 @@ class ApiTest {
     @After fun stop() { server.close() }
 
     private fun json(code: Int, body: String) = MockResponse.Builder().code(code).addHeader("Content-Type", "application/json").body(body).build()
-    private fun api(tokens: Tokens) = Api(server.url("/").toString(), tokens)
+    private fun api(tokens: Tokens) = Api(server.url("/").toString(), tokens, clientTag = "android/9.9")
 
     @Test fun signInStoresTheTokens() = runTest {
         server.enqueue(json(200, """{"access_token":"cat_1","refresh_token":"crt_1","token_type":"Bearer","expires_in":3600}"""))
@@ -41,6 +41,7 @@ class ApiTest {
         assertTrue(api.signedIn.value)
         val req = server.takeRequest()
         assertEquals("/api/v1/auth/token", req.url.encodedPath)
+        assertEquals("android/9.9", req.headers["X-Craft-Client"])
         assertTrue(req.body!!.utf8().contains("\"code\":\"123456\""))
     }
 

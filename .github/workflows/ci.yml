@@ -1,0 +1,63 @@
+# Checks every pull request and every push to main: the back end and web app, the mobile API contract, and the
+# Android app. Each part only runs when its files change.
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.f.outputs.backend }}
+      android: ${{ steps.f.outputs.android }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - id: f
+        run: |
+          base=${{ github.event.pull_request.base.sha || github.event.before }}
+          files=$(git diff --name-only "$base" HEAD 2>/dev/null || git ls-files)
+          echo "backend=$(echo "$files" | grep -qvE '^android/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "android=$(echo "$files" | grep -qE '^(android/|docs/api/)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env: { POSTGRES_USER: aiads, POSTGRES_PASSWORD: aiads, POSTGRES_DB: aiads }
+        ports: ['5433:5432']
+        options: --health-cmd "pg_isready -U aiads" --health-interval 3s --health-retries 20
+      redis:
+        image: redis:7.4-alpine
+        ports: ['6380:6379']
+    env:
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # The written contract must match the code: regenerate it and fail if it changed without being committed.
+      - run: npm run api:spec && git diff --exit-code docs/api/openapi.json
+      - run: npm run build
+
+  android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run: { working-directory: android }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37.1"
+      - run: ./gradlew --no-daemon testDebugUnitTest assembleDebug

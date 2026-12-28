@@ -1,4 +1,4 @@
-import { listPlans, renewalFor } from '../../../core/billing.ts';
+import { billing } from '../../../core/services.ts';
 import { plansEnabled, usageFor } from '../../../core/usage.ts';
 import { cancelRenewalAction, checkoutAction, resumeRenewalAction, updateCardAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, Notice, Page } from '../../../web/components/ui.tsx';
@@ -16,7 +16,7 @@ export default async function Plan({ searchParams }: { searchParams: Promise<{ e
     );
   }
   const d = await db();
-  const [{ error, cancelled, resumed }, plans, usage, renewal] = await Promise.all([searchParams, listPlans(d), usageFor(d, s.clientId), renewalFor(d, s.clientId)]);
+  const [{ error, cancelled, resumed }, plans, usage, renewal] = await Promise.all([searchParams, billing().plans(), usageFor(d, s.clientId), billing().renewal(s.clientId)]);
   const current = plans.find((p) => p.code === usage.plan);
   const failed = renewal?.status === 'attention';
   const renews = (usage.active || failed) && Boolean(renewal?.renews);

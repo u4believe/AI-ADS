@@ -1,13 +1,13 @@
 import Link from 'next/link';
 import { dollarCardReferralUrl, getAdAccount, NEW_ACCOUNT_STEPS } from '../../../core/adaccount.ts';
-import { connectionSetup } from '../../../core/connections.ts';
+import { connections } from '../../../core/services.ts';
 import { choosePathAction, saveAdAccountIdAction, tickStepAction } from '../../../web/actions.ts';
 import { Button, ButtonLink, Card, ErrorFromQuery, Field, inputClass, Notice, Page } from '../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../web/server.ts';
 
 /** Connecting the Meta ad account: Craft then reads the account's status and payment method from Meta itself. */
-function FacebookConnect({ connected }: { connected: boolean }) {
-  const ready = connectionSetup('meta').ready;
+async function FacebookConnect({ connected }: { connected: boolean }) {
+  const ready = (await connections().setup('meta')).ready;
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line p-4">
       {connected

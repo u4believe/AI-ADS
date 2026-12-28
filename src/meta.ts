@@ -8,6 +8,7 @@
  *
  * Needs META_MARKETING_TOKEN (see .env.example). The worker also syncs every connected account once a day by itself.
  */
+import { migrateAll } from './core/services.ts';
 import { join } from 'node:path';
 import { migrate, openDb } from './core/db.ts';
 import { discoverAccounts, labelAccount, MetaApiError, metaClient, syncAccount, syncAll } from './core/meta/marketing.ts';
@@ -16,7 +17,7 @@ process.chdir(join(import.meta.dirname, '..'));
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 const db = openDb();
-await migrate(db);
+await migrateAll(db);
 const print = (r: { account: string; days: string; resultRows: number; ads: number; newAds: number; withWords: number }) =>
   console.log(`✔ ${r.account}: ${r.resultRows} days of ad results (${r.days}), ${r.ads} ads (${r.newAds} new, ${r.withWords} with words)`);
 

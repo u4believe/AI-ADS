@@ -10,8 +10,9 @@
  * longHeadline (90), descriptions (90), businessName (25). Placement criteria (placement.url) and the weekly per-ad-group
  * report are standard Google Ads API fields; check them on the first real run.
  */
+import { connections, media } from '../services.ts';
 import type { Db } from '../db.ts';
-import { gaCall, googleFreshToken, PublishError } from '../publish.ts';
+import { gaCall, PublishError } from '../publish.ts';
 import { open } from '../secrets.ts';
 
 export interface DisplaySettings {
@@ -49,11 +50,11 @@ export function siteLink(s: DisplaySettings, domain: string, code: string, busin
 const fit = (t: string, n: number) => (t.length <= n ? t : `${t.slice(0, n - 1).replace(/\s+\S*$/, '')}…`.slice(0, n));
 
 export async function requestDisplay(db: Db, clientId: string, s: DisplaySettings): Promise<number> {
-  const conn = await db.one("SELECT 1 FROM ad_connections WHERE client_id = ? AND platform = 'google_ads' AND status = 'connected' AND account_id IS NOT NULL", [clientId]);
+  const conn = (await connections().list(clientId)).find((c) => c.platform === 'google_ads' && c.status === 'connected' && c.account_id);
   if (!conn) throw new PublishError('Connect Google Ads and choose the ad account first (Connected accounts).');
   if (!s.sites.length) throw new PublishError('Choose at least one website.');
   if (!(s.daily_budget > 0)) throw new PublishError('Set a daily budget.');
-  const set = await db.one<{ status: string }>('SELECT status FROM banner_sets WHERE id = ? AND client_id = ?', [s.banner_set_id, clientId]);
+  const set = (await media().bannerSets(clientId)).find((x) => x.id === s.banner_set_id);
   if (set?.status !== 'ready') throw new PublishError('Choose a finished set of banners.');
   // Only sites whose own check says Google sells their space.
   for (const d of s.sites) {
@@ -75,17 +76,19 @@ export async function runDisplay(db: Db, clientId: string, id: number, fetchImpl
   const created: Record<string, any> = wc.created ?? {};
   const save = () => db.run('UPDATE web_campaigns SET created = ?::jsonb, updated_at = now() WHERE id = ?', [JSON.stringify(created), id]);
   try {
-    const conn = await db.one<{ token_box: string; account_id: string }>("SELECT token_box, account_id FROM ad_connections WHERE client_id = ? AND platform = 'google_ads' AND status = 'connected'", [clientId]);
+    const conn = await connections().accessToken(clientId, 'google_ads', `website ads ${id}`);
     if (!conn) throw new PublishError('Google Ads is no longer connected.');
-    const token = await googleFreshToken(db, clientId, open(conn.token_box), fetchImpl);
+    const token = conn.access_token;
     const cid = conn.account_id;
     const s = wc.settings as DisplaySettings & { per_site: { domain: string; code: string; link: string }[] };
-    const set = await db.one<{ headline: string; cta: string; brief_id: number | null }>('SELECT headline, cta, brief_id FROM banner_sets WHERE id = ?', [s.banner_set_id]);
-    const pics = Object.fromEntries((await db.all<{ size: string; data: Buffer }>("SELECT size, data FROM banners WHERE set_id = ? AND size LIKE 'google_%'", [s.banner_set_id])).map((b) => [b.size, Buffer.from(b.data)]));
+    const set = (await media().bannerSets(clientId)).find((x) => x.id === s.banner_set_id);
+    const pics: Record<string, Buffer> = {};
+    for (const size of ['google_landscape', 'google_square']) { const f = await media().bannerFile(clientId, s.banner_set_id, size); if (f) pics[size] = f.data; }
     if (!pics.google_landscape || !pics.google_square) throw new PublishError('The banner set has no pictures for Google.');
-    const brief = set?.brief_id ? (await db.one<{ output: any }>('SELECT output FROM open_web_work WHERE id = ?', [set.brief_id]))?.output : null;
+    const brief = set?.brief_id ? (await db.one<{ output: any }>('SELECT output FROM open_web_work WHERE id = ? AND client_id = ?', [set.brief_id, clientId]))?.output : null;
     const businessName = (await db.one<{ answer: string }>("SELECT answer FROM interview_answers WHERE client_id = ? AND question = 'business_name'", [clientId]))?.answer ?? 'Our business';
-    const logo = await db.one<{ data: Buffer }>("SELECT data FROM brand_assets WHERE client_id = ? AND kind = 'logo' ORDER BY created_at DESC LIMIT 1", [clientId]);
+    const logoBytes = await media().logo(clientId);
+    const logo = logoBytes ? { data: logoBytes } : null;
     const headlines = [...new Set([set!.headline, ...(brief?.copy?.headlines ?? [])].map((h: string) => fit(h, 30)))].slice(0, 5);
     const descriptions = [...new Set([...(brief?.copy?.subheads ?? []), set!.headline].map((d: string) => fit(d, 90)))].slice(0, 5);
 
@@ -128,7 +131,7 @@ export async function runDisplay(db: Db, clientId: string, id: number, fetchImpl
       await save();
     }
     await db.run("UPDATE web_campaigns SET status = 'done', error = NULL, updated_at = now() WHERE id = ?", [id]);
-    await db.run("UPDATE banner_sets SET decision = COALESCE(decision, 'accepted') WHERE id = ?", [s.banner_set_id]);
+    await media().acceptBannerSet(clientId, s.banner_set_id);
   } catch (err) {
     await save();
     await db.run("UPDATE web_campaigns SET status = 'failed', error = ?, updated_at = now() WHERE id = ?", [(err instanceof Error ? err.message : String(err)).slice(0, 800), id]);
@@ -144,9 +147,9 @@ export interface SiteWeek { domain: string; code: string; impressions: number; c
 export async function pullWeek(db: Db, clientId: string, id: number, fetchImpl: typeof fetch = fetch): Promise<void> {
   const wc = await db.one<any>("SELECT settings, created FROM web_campaigns WHERE id = ? AND client_id = ? AND status = 'done'", [id, clientId]);
   if (!wc?.created?.campaign || typeof wc.created.campaign !== 'string') throw new PublishError('This campaign has not been created yet.');
-  const conn = await db.one<{ token_box: string; account_id: string }>("SELECT token_box, account_id FROM ad_connections WHERE client_id = ? AND platform = 'google_ads' AND status = 'connected'", [clientId]);
+  const conn = await connections().accessToken(clientId, 'google_ads', `website ads results ${id}`);
   if (!conn) throw new PublishError('Google Ads is no longer connected.');
-  const token = await googleFreshToken(db, clientId, open(conn.token_box), fetchImpl);
+  const token = conn.access_token;
   const campaignId = String(wc.created.campaign).split('/').pop();
   const groups = await gaCall(fetchImpl, token, `/customers/${conn.account_id}/googleAds:search`, {
     query: `SELECT ad_group.name, metrics.impressions, metrics.clicks, metrics.cost_micros, metrics.conversions FROM ad_group WHERE campaign.id = ${Number(campaignId)} AND segments.date DURING LAST_7_DAYS` });

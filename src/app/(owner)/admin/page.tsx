@@ -2,22 +2,24 @@ import Link from 'next/link';
 import { adminRunStageAction, adminStartCampaignAction } from '../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../web/components/ui.tsx';
 import { db, requireAdmin, usd } from '../../../web/server.ts';
+import { billing } from '../../../core/services.ts';
 
 /** The back office: clients, their packages, AI cost per client, failed runs, and run-on-behalf. For you only. */
 export default async function Admin({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   await requireAdmin();
   const { error, ok } = await searchParams;
   const d = await db();
-  const [clients, failedJobs, failedAi, totals, byModel] = await Promise.all([
-    d.all(`SELECT b.id, b.name, u.email, s.plan_code, s.status, s.period_end,
+  const [rows, plansByClient, failedJobs, failedAi, totals, byModel] = await Promise.all([
+    d.all<{ id: string; name: string; email: string | null; campaigns: number; packages: number; ai_cost: number; created_at: Date }>(`SELECT b.id, b.name, u.email,
              (SELECT COUNT(*)::int FROM campaigns c WHERE c.client_id = b.id) AS campaigns,
              (SELECT COUNT(*)::int FROM campaigns c WHERE c.client_id = b.id AND c.tracking_plan IS NOT NULL) AS packages,
              (SELECT COALESCE(SUM(cost_usd_micro), 0)::bigint FROM ai_requests a WHERE a.client_id = b.id) AS ai_cost,
-             (SELECT COALESCE(SUM(amount_kobo), 0)::bigint FROM payments p WHERE p.client_id = b.id AND p.status = 'paid') AS paid_kobo,
              b.created_at
-           FROM businesses b LEFT JOIN users u ON u.id = b.user_id LEFT JOIN subscriptions s ON s.client_id = b.id
+           FROM businesses b LEFT JOIN users u ON u.id = b.user_id
            WHERE b.id <> 'craft_internal'
            ORDER BY b.created_at DESC LIMIT 200`),
+    // Plans and payments come from billing, which keeps them.
+    billing().overview().then((list) => new Map(list.map((x) => [x.client_id, x]))),
     d.all(`SELECT j.id, j.campaign_id, j.stage, j.attempts, j.error, j.owner_message, j.updated_at, b.name FROM jobs j JOIN businesses b ON b.id = j.client_id
            WHERE j.status = 'failed' AND j.campaign_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM jobs k WHERE k.campaign_id = j.campaign_id AND k.stage = j.stage AND k.id > j.id)
            ORDER BY j.updated_at DESC LIMIT 50`),
@@ -32,6 +34,10 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
            FROM ai_requests WHERE created_at > now() - interval '30 days' AND model IS NOT NULL
            GROUP BY model ORDER BY cost DESC`),
   ]);
+  const clients = rows.map((c) => {
+    const b = plansByClient.get(c.id);
+    return { ...c, plan_code: b?.plan_code ?? null, status: b?.status ?? null, period_end: b?.period_end ? new Date(b.period_end) : null, paid_kobo: b?.paid_kobo ?? 0 };
+  });
   const totalRequests = byModel.reduce((n, m) => n + m.requests, 0);
   const totalEscalated = byModel.reduce((n, m) => n + m.escalated, 0);
   const perPackage = totals && totals.packages ? Math.round(totals.cost / totals.packages) : 0;
@@ -44,6 +50,16 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
         <Card><div className="text-xs uppercase text-muted">Finished packages</div><div className="mt-1 text-2xl font-semibold">{totals?.packages ?? 0}</div></Card>
         <Card><div className="text-xs uppercase text-muted">Average AI cost per package</div><div className="mt-1 text-2xl font-semibold">{usd(perPackage)}</div><p className="text-xs text-muted">Includes every stage and retry. Use this to set the plan price.</p></Card>
       </div>
+
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-semibold text-white">Service levels</h2><p className="text-sm text-muted">Each service's indicators against its objectives: availability, speed, campaign steps, payments, events, pictures.</p></div>
+        <Link href="/admin/sli" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open service levels</Link>
+      </Card>
+
+      <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-semibold text-white">Usage</h2><p className="text-sm text-muted">The web app and the mobile app measured apart: active owners, pages and screens opened most, speed, and the businesses that come back most.</p></div>
+        <Link href="/admin/usage" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open usage</Link>
+      </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="font-semibold text-white">Ad results</h2><p className="text-sm text-muted">Import Ads Manager exports from the ads creator, see benchmarks by business type, and fill in what is missing.</p></div>

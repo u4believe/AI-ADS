@@ -7,7 +7,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { AuthError, deleteAccount, logout, requestCode, verifyCode } from '../core/auth.ts';
-import { handleWebhook, startCheckout, cancelRenewal, PaystackError, renewalFor, resumeRenewal, updateCardLink } from '../core/billing.ts';
+import { billing, connections, media } from '../core/services.ts';
 import { choosePath, setCurrency, setPaymentTick, tickStep } from '../core/adaccount.ts';
 import { enqueue } from '../core/pipeline/jobs.ts';
 import type { StageName } from '../core/pipeline/stages.ts';
@@ -58,24 +58,21 @@ export async function checkoutAction(form: FormData) {
   const s = await requireOwner();
   const planCode = str(form, 'plan');
   if (process.env.AIADS_DEV_FAKE_PAYMENTS === '1' && process.env.NODE_ENV !== 'production') {
-    // Local only: simulates Paystack's checkout and webhook so the flow can be tried without keys.
-    const d = await db();
-    const plan = await d.one<{ price_kobo: number }>('SELECT price_kobo FROM plans WHERE code = ?', [planCode]);
-    if (!plan) back('/plan', 'Unknown plan.');
-    const reference = `dev_${Date.now()}`;
-    await d.run("INSERT INTO payments (reference, client_id, plan_code, amount_kobo, status) VALUES (?,?,?,?, 'pending')", [reference, s.clientId, planCode, plan!.price_kobo]);
-    await cancelRenewal(d, s.clientId);   // switching plans: the old renewal stops, as on Paystack
-    await handleWebhook(d, { event: 'charge.success', data: { reference, amount: plan!.price_kobo, currency: 'NGN', customer: { customer_code: `dev_${s.clientId}` } } });
-    await handleWebhook(d, { event: 'subscription.create', data: { subscription_code: `dev_sub_${reference}`, email_token: 'dev', status: 'active',
-      next_payment_date: new Date(Date.now() + 30 * 86_400_000).toISOString(), customer: { customer_code: `dev_${s.clientId}` } } });
+    // Local only: billing simulates Paystack's checkout and webhooks so the flow can be tried without keys.
+    let reference = '';
+    try {
+      ({ reference } = await billing().grantPlan(s.clientId, planCode, { simulatePayment: true }));
+    } catch (err) {
+      back('/plan', err instanceof Error ? err.message : 'Unknown plan.');
+    }
     redirect('/plan/return?reference=' + reference);
   }
   if (!s.email) back('/plan', 'Your account has no email address for the receipt.');
   // Switching plans: stop the current renewal first, so the owner is never charged for two plans.
-  const current = await renewalFor(await db(), s.clientId);
+  const current = await billing().renewal(s.clientId);
   if (current?.renews) {
     try {
-      await cancelRenewal(await db(), s.clientId);
+      await billing().cancelRenewal(s.clientId);
     } catch (err) {
       console.error(err);
       back('/plan', 'We could not stop your current plan\'s renewal, so we did not start a new one. Please try again in a minute.');
@@ -84,7 +81,7 @@ export async function checkoutAction(form: FormData) {
   const base = process.env.AIADS_PUBLIC_URL ?? 'http://localhost:3000';
   let url: string;
   try {
-    ({ url } = await startCheckout(await db(), { clientId: s.clientId, email: s.email!, planCode, callbackUrl: `${base}/plan/return` }));
+    ({ url } = await billing().startCheckout({ clientId: s.clientId, email: s.email!, planCode, callbackUrl: `${base}/plan/return` }));
   } catch (err) {
     console.error(err);
     back('/plan', 'We could not start the payment. Please try again in a minute.');
@@ -95,10 +92,10 @@ export async function checkoutAction(form: FormData) {
 export async function cancelRenewalAction() {
   const s = await requireOwner();
   try {
-    await cancelRenewal(await db(), s.clientId);
+    await billing().cancelRenewal(s.clientId);
   } catch (err) {
     console.error(err);
-    back('/plan', err instanceof PaystackError && /not sent/.test(err.message) ? err.message : 'We could not cancel the renewal just now. Nothing has changed; please try again in a minute.');
+    back('/plan', err instanceof Error && /not sent/.test(err.message) ? err.message : 'We could not cancel the renewal just now. Nothing has changed; please try again in a minute.');
   }
   redirect('/plan?cancelled=1');
 }
@@ -107,7 +104,7 @@ export async function resumeRenewalAction() {
   const s = await requireOwner();
   let ok = false;
   try {
-    ok = await resumeRenewal(await db(), s.clientId);
+    ok = await billing().resumeRenewal(s.clientId);
   } catch (err) {
     console.error(err);
   }
@@ -119,7 +116,7 @@ export async function updateCardAction() {
   const s = await requireOwner();
   let link: string | null = null;
   try {
-    link = await updateCardLink(await db(), s.clientId);
+    link = await billing().updateCardLink(s.clientId);
   } catch (err) {
     console.error(err);
   }
@@ -249,14 +246,14 @@ export async function deleteMyDataAction(form: FormData) {
   if (str(form, 'confirm') !== 'DELETE') back('/settings', 'Type DELETE in capitals to confirm.');
   // Stop the renewal first: deleting the account must never leave a card being charged.
   try {
-    await cancelRenewal(await db(), s.clientId);
+    await billing().cancelRenewal(s.clientId);
   } catch (err) {
     console.error(err);
     back('/settings', 'We could not cancel your plan\'s renewal with Paystack, so nothing was deleted. Please try again in a minute.');
   }
   // Connected TikTok and Google Ads accounts: access revoked where the platform allows it, tokens deleted.
-  const { disconnect, CONN_PLATFORMS } = await import('../core/connections.ts');
-  for (const p of CONN_PLATFORMS) await disconnect(await db(), s.clientId, p).catch(() => {});
+  const { CONN_PLATFORMS } = await import('../services/connections/connections.ts');
+  for (const p of CONN_PLATFORMS) await connections().disconnect(s.clientId, p).catch(() => {});
   await deleteAccount(await db(), s.userId);
   (await cookies()).delete(SESSION_COOKIE);
   redirect('/?deleted=1');
@@ -562,7 +559,7 @@ export async function adminBookingRefundAction(form: FormData) {
 // ---- Connected TikTok and Google Ads accounts ------------------------------------------------------------------
 
 const connPlatform = async (form: FormData) => {
-  const { CONN_PLATFORMS } = await import('../core/connections.ts');
+  const { CONN_PLATFORMS } = await import('../services/connections/connections.ts');
   const p = str(form, 'platform');
   if (!(CONN_PLATFORMS as string[]).includes(p)) back('/connections', 'Unknown platform.');
   return p as 'meta' | 'tiktok' | 'google_ads';
@@ -570,15 +567,15 @@ const connPlatform = async (form: FormData) => {
 
 export async function chooseConnectionAccountAction(form: FormData) {
   const s = await requireOwner();
-  const { chooseAccount, syncConnection } = await import('../core/connections.ts');
+
   const p = await connPlatform(form);
   try {
-    await chooseAccount(await db(), s.clientId, p, str(form, 'account_id'));
+    await connections().choose(s.clientId, p, str(form, 'account_id'));
   } catch (err) {
     back('/connections', err instanceof Error ? err.message : 'Could not choose that account.');
   }
   // First results straight away; the worker keeps them up to date daily.
-  await syncConnection(await db(), s.clientId, p).catch(() => {});
+  await connections().sync(s.clientId, p).catch(() => {});
   // Meta: read the account's ads for suggested interview answers.
   if (p === 'meta') {
     const { requestMetaSuggestions } = await import('../core/prefill.ts');
@@ -589,10 +586,9 @@ export async function chooseConnectionAccountAction(form: FormData) {
 
 export async function syncConnectionAction(form: FormData) {
   const s = await requireOwner();
-  const { syncConnection } = await import('../core/connections.ts');
   const p = await connPlatform(form);
   try {
-    await syncConnection(await db(), s.clientId, p);
+    await connections().sync(s.clientId, p);
   } catch (err) {
     back('/connections', err instanceof Error ? err.message : 'Could not get results just now.');
   }
@@ -601,8 +597,7 @@ export async function syncConnectionAction(form: FormData) {
 
 export async function disconnectAction(form: FormData) {
   const s = await requireOwner();
-  const { disconnect } = await import('../core/connections.ts');
-  await disconnect(await db(), s.clientId, await connPlatform(form));
+  await connections().disconnect(s.clientId, await connPlatform(form));
   redirect('/connections?disconnected=1');
 }
 
@@ -643,10 +638,11 @@ export async function askMoreFollowupsAction() {
 
 export async function makeImagesAction(form: FormData) {
   const s = await requireOwner();
-  const { requestImages } = await import('../core/creative.ts');
+  const { creativeContext } = await import('../core/studio.ts');
   const campaign = str(form, 'campaign_id');
   try {
-    await requestImages(await db(), s.clientId, campaign, str(form, 'hook_id'), str(form, 'platform'));
+    const [hookId, platform] = [str(form, 'hook_id'), str(form, 'platform')];
+    await media().requestImages(s.clientId, { campaignId: campaign, hookId, platform, context: await creativeContext(await db(), s.clientId, campaign, hookId, platform) });
   } catch (err) {
     back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not start.');
   }
@@ -655,10 +651,9 @@ export async function makeImagesAction(form: FormData) {
 
 export async function makeVideoAction(form: FormData) {
   const s = await requireOwner();
-  const { requestVideo } = await import('../core/creative.ts');
   const campaign = str(form, 'campaign_id');
   try {
-    await requestVideo(await db(), s.clientId, Number(str(form, 'creative_id')));
+    await media().requestVideo(s.clientId, Number(str(form, 'creative_id')));
   } catch (err) {
     back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not start.');
   }
@@ -667,11 +662,10 @@ export async function makeVideoAction(form: FormData) {
 
 export async function decideCreativeAction(form: FormData) {
   const s = await requireOwner();
-  const { decide } = await import('../core/creative.ts');
   const campaign = str(form, 'campaign_id');
   const decision = str(form, 'decision') === 'accepted' ? 'accepted' : 'rejected';
   try {
-    await decide(await db(), s.clientId, Number(str(form, 'creative_id')), decision, str(form, 'reason') || null);
+    await media().decide(s.clientId, Number(str(form, 'creative_id')), decision, str(form, 'reason') || null);
   } catch (err) {
     back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not save that.');
   }
@@ -680,7 +674,7 @@ export async function decideCreativeAction(form: FormData) {
 
 export async function deleteAssetAction(form: FormData) {
   const s = await requireOwner();
-  await (await db()).run('DELETE FROM brand_assets WHERE id = ? AND client_id = ?', [Number(str(form, 'asset_id')) || 0, s.clientId]);
+  await media().deleteAsset(s.clientId, Number(str(form, 'asset_id')) || 0);
   redirect(`/campaigns/${str(form, 'campaign_id')}/studio`);
 }
 
@@ -710,10 +704,11 @@ export async function publishAction(form: FormData) {
 
 export async function makeBannersAction(form: FormData) {
   const s = await requireOwner();
-  const { requestBanners } = await import('../core/openweb/banners.ts');
+  const { bannerContext } = await import('../core/studio.ts');
   try {
-    await requestBanners(await db(), s.clientId, { briefId: Number(str(form, 'brief_id')) || null, sourceCreativeId: Number(str(form, 'source_creative_id')) || null,
-      headline: str(form, 'headline'), cta: str(form, 'cta') });
+    const briefId = Number(str(form, 'brief_id')) || null;
+    await media().requestBanners(s.clientId, { briefId, sourceCreativeId: Number(str(form, 'source_creative_id')) || null,
+      headline: str(form, 'headline'), cta: str(form, 'cta'), context: await bannerContext(await db(), s.clientId, briefId) });
   } catch (err) {
     back('/websites/creative', err instanceof Error ? err.message : 'Could not start.');
   }

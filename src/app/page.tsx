@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { listPlans } from '../core/billing.ts';
+import { billing } from '../core/services.ts';
 import { plansEnabled } from '../core/usage.ts';
 import { APP_NAME } from '../web/brand.ts';
 import { HeroCards, SamplePackage } from '../web/components/landing.tsx';
@@ -23,7 +23,7 @@ const EVERY_PLAN = [
 const navLink = 'text-muted hover:text-white';
 
 export default async function Landing({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
-  const [{ deleted }, session, plans] = await Promise.all([searchParams, currentSession(), db().then(listPlans)]);
+  const [{ deleted }, session, plans] = await Promise.all([searchParams, currentSession(), billing().plans()]);
   const start = session ? '/dashboard' : '/login?signup=1';
   const signIn = session ? '/dashboard' : '/login';
   const best = plans.length > 1 ? plans[plans.length - 1].code : null;

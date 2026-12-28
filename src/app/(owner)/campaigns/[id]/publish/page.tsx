@@ -1,11 +1,12 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { CONN_LABEL, type ConnPlatform } from '../../../../../core/connections.ts';
+import { CONN_LABEL, type ConnPlatform } from '../../../../../services/connections/connections.ts';
 import { metaPublishSetup } from '../../../../../core/publish.ts';
 import { publishAction } from '../../../../../web/actions.ts';
 import { AutoRefresh } from '../../../../../web/components/client.tsx';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page } from '../../../../../web/components/ui.tsx';
 import { db, requireOwner } from '../../../../../web/server.ts';
+import { connections, media } from '../../../../../core/services.ts';
 
 const small = `${inputClass.replace('w-full ', '')} w-full py-2 text-sm`;
 const AD_PLATFORM: Record<ConnPlatform, string[]> = { meta: ['facebook', 'instagram'], tiktok: ['tiktok'], google_ads: ['youtube'] };
@@ -17,14 +18,12 @@ export default async function Publish({ params, searchParams }: { params: Promis
   const d = await db();
   const campaign = await d.one<{ copy_and_briefs: any }>('SELECT copy_and_briefs FROM campaigns WHERE id = ? AND client_id = ?', [id, s.clientId]);
   if (!campaign) notFound();
-  const conns = await d.all<{ platform: ConnPlatform; account_name: string | null; currency: string | null }>(
-    "SELECT platform, account_name, currency FROM ad_connections WHERE client_id = ? AND status = 'connected' AND account_id IS NOT NULL", [s.clientId]);
+  const conns = (await connections().list(s.clientId)).filter((c) => c.status === 'connected' && c.account_id);
   const platform = (conns.find((c) => c.platform === sp.platform) ?? conns[0])?.platform;
   const conn = conns.find((c) => c.platform === platform);
   const profile = Object.fromEntries((await d.all<{ question: string; answer: string }>('SELECT question, answer FROM interview_answers WHERE client_id = ?', [s.clientId])).map((r) => [r.question, r.answer]));
   const hooks = new Map((await d.all<{ id: string; text: string }>('SELECT id, text FROM hooks WHERE campaign_id = ?', [id])).map((h) => [h.id, h.text]));
-  const kept = await d.all<{ id: number; hook_id: string; platform: string; kind: string }>(
-    "SELECT id, hook_id, platform, kind FROM creatives WHERE campaign_id = ? AND client_id = ? AND decision = 'accepted' AND status = 'ready' ORDER BY created_at DESC", [id, s.clientId]);
+  const kept = await media().creatives(s.clientId, { campaignId: id, ready: true, accepted: true });
   const pubs = await d.all<any>("SELECT id, platform, status, error, created, to_char(created_at, 'DD Mon, HH24:MI') AS at FROM publications WHERE campaign_id = ? AND client_id = ? ORDER BY created_at DESC LIMIT 10", [id, s.clientId]);
   const meta = platform === 'meta' ? await metaPublishSetup(d, s.clientId) : null;
   const main = String(profile.converts_where ?? 'whatsapp').split(',')[0];

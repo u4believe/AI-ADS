@@ -24,7 +24,7 @@ class CraftApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        api = Api(BuildConfig.API_BASE, TokenStore(this))
+        api = Api(BuildConfig.API_BASE, TokenStore(this), clientTag = "android/${BuildConfig.VERSION_NAME}")
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, getString(R.string.channel_campaigns), NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = getString(R.string.channel_campaigns_about)

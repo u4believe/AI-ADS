@@ -80,12 +80,12 @@ test('an outage is retried later; running out of allowance is told to the owner'
   let job = await latestJob(p.db, campaign_id);
   assert.equal(job!.status, 'queued', 'retried with back-off');
 
-  await p.db.run("UPDATE plans SET ai_cap_usd_micro = 0 WHERE code = 'starter'");
+  await p.billingDb.run("UPDATE plans SET ai_cap_usd_micro = 0 WHERE code = 'starter'");
   await p.db.run('UPDATE jobs SET run_after = now() WHERE id = ?', [job!.id]);
   await runNextJob(p, createGateway(p.db, [fakeProvider()]));
   job = await latestJob(p.db, campaign_id);
   assert.equal(job!.status, 'failed');
   assert.match(job!.owner_message!, /AI allowance/, (await p.db.one('SELECT error FROM jobs WHERE id = ?', [job!.id]))?.error);
   assert.match(await refused(p, as('strategist'), 'get_business_profile'), /AI allowance/);
-  await p.db.run("UPDATE plans SET ai_cap_usd_micro = 5000000 WHERE code = 'starter'");
+  await p.billingDb.run("UPDATE plans SET ai_cap_usd_micro = 5000000 WHERE code = 'starter'");
 });

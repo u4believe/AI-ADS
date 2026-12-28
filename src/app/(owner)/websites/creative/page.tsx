@@ -1,5 +1,6 @@
 import { makeBannersAction, websiteCreativeAction } from '../../../../web/actions.ts';
-import { BANNER_SIZES } from '../../../../core/openweb/banners.ts';
+import { BANNER_SIZES } from '../../../../services/media/banners.ts';
+import { media } from '../../../../core/services.ts';
 import { AutoRefresh, CopyButton } from '../../../../web/components/client.tsx';
 import { Bullets, Steps } from '../../../../web/components/websites.tsx';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
@@ -22,9 +23,8 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
   ]);
   const b = saved?.output;
   const [sets, kept] = await Promise.all([
-    d.all<{ id: number; status: string; headline: string; error: string | null; review: any; at: string }>(
-      "SELECT id, status, headline, error, review, to_char(created_at, 'DD Mon, HH24:MI') AS at FROM banner_sets WHERE client_id = ? ORDER BY created_at DESC LIMIT 6", [s.clientId]),
-    d.all<{ id: number }>("SELECT id FROM creatives WHERE client_id = ? AND kind = 'image' AND status = 'ready' AND decision = 'accepted' ORDER BY created_at DESC LIMIT 12", [s.clientId]),
+    media().bannerSets(s.clientId).then((list) => list.slice(0, 6).map((x) => ({ ...x, at: new Date(x.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) }))),
+    media().creatives(s.clientId, { kind: 'image', ready: true, accepted: true }).then((list) => list.slice(0, 12)),
   ]);
   const bannerPending = sets.some((x) => x.status === 'queued' || x.status === 'working');
   const i = saved?.input ?? {};

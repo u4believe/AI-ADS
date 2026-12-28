@@ -1,6 +1,8 @@
 /** Login by one-time code. No passwords. Signing up creates the user and their one business. */
 import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import type { Db } from './db.ts';
+import { emit } from '../platform/outbox.ts';
+import { forgetActivity } from './activity.ts';
 import { EmailError, loginCodeEmail, sendEmail } from './email.ts';
 
 const CODE_MINUTES = 10;
@@ -112,5 +114,11 @@ export const deleteAccount = (db: Db, userId: string) => db.tx(async (q) => {
     await q.run('DELETE FROM email_log WHERE to_address = ?', [user.email]);
     await q.run('DELETE FROM login_codes WHERE identifier = ?', [user.email]);
   }
+  // Billing and media hear about it and remove what they hold for the business (the ledger stays, as the books require).
+  const owned = await q.all<{ id: string }>('SELECT id FROM businesses WHERE user_id = ?', [userId]);
+  for (const b of owned) {
+    await emit(q, 'core', 'business.deleted', { client_id: b.id }, `business.deleted:${b.id}`);
+  }
+  await forgetActivity(q, userId, owned.map((b) => b.id));
   await q.run('DELETE FROM users WHERE id = ?', [userId]);
 });

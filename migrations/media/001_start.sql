@@ -1,0 +1,1 @@
+-- Media's tables arrive from core's migration 022; later changes to them go here.

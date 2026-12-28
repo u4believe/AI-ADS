@@ -38,6 +38,12 @@ fun CraftRoot(api: Api, openCampaign: MutableStateFlow<String?>, onSignedIn: () 
         }
     }
     LaunchedEffect(signedIn) { if (!signedIn) { stack.clear(); stack.add(Route.Home) } }
+    // Which screen is open, for Craft's usage figures (a screen name only; never what the owner types).
+    val current = stack.lastOrNull()
+    LaunchedEffect(current, signedIn) {
+        val name = when (current) { Route.Home -> "Home"; Route.Interview -> "Interview"; is Route.Campaign -> "Campaign"; is Route.Package -> "Package"; Route.Results -> "Results"; null -> null }
+        if (signedIn && name != null) runCatching { api.screen(name) }
+    }
 
     val go: (Route) -> Unit = { stack.add(it) }
     val back: () -> Unit = { if (stack.size > 1) stack.removeAt(stack.lastIndex) }

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import sharp from 'sharp';
 import { createGateway } from '../src/core/ai/gateway.ts';
 import { placeholderPng } from '../src/core/ai/media.ts';
-import { BANNER_SIZES, composeBanner, googlePictures, requestBanners, runBanners, TARGET_BYTES } from '../src/core/openweb/banners.ts';
+import { BANNER_SIZES, composeBanner, googlePictures, requestBanners, runBanners, TARGET_BYTES } from '../src/services/media/banners.ts';
 import { judge, pullWeek, recordResults, requestDisplay, runDisplay, siteCode, siteLink } from '../src/core/openweb/display.ts';
 import { nextStep, publisherMessage, ROUTE_PLAIN } from '../src/core/openweb/plain.ts';
 import { ROUTES } from '../src/core/openweb/data.ts';
@@ -43,11 +43,11 @@ test('banners: every size from one photo, words drawn by Craft, each under the m
 
 test('a banner set is made by the worker: photo directed and checked, cut into every size', async () => {
   const media = (async () => Response.json({ data: [{ b64_json: (await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#3a5' } }).png().toBuffer()).toString('base64'), media_type: 'image/png' }], usage: { cost: 0.05 } })) as unknown as typeof fetch;
-  const id = await requestBanners(p.db, 'demo', { briefId: null, headline: 'Office totes, ₦35,000', cta: 'Chat now' });
-  await runBanners(p.db, createGateway(p.db, [fakeProvider()]), 'demo', id, media);
-  const sizes = (await p.db.all<{ size: string }>('SELECT size FROM banners WHERE set_id = ? ORDER BY size', [id])).map((r) => r.size);
+  const id = await requestBanners(p.mediaDb, 'demo', { briefId: null, headline: 'Office totes, ₦35,000', cta: 'Chat now' });
+  await runBanners(p.mediaDb, createGateway(p.mediaDb, [fakeProvider()]), 'demo', id, media);
+  const sizes = (await p.mediaDb.all<{ size: string }>('SELECT size FROM banners WHERE set_id = ? ORDER BY size', [id])).map((r) => r.size);
   assert.deepEqual(sizes.sort(), [...BANNER_SIZES, 'google_landscape', 'google_square'].sort());
-  assert.equal((await p.db.one<{ s: string }>('SELECT status AS s FROM banner_sets WHERE id = ?', [id]))!.s, 'ready');
+  assert.equal((await p.mediaDb.one<{ s: string }>('SELECT status AS s FROM banner_sets WHERE id = ?', [id]))!.s, 'ready');
 });
 
 test('each site gets its own code and link, so chats can be counted per site from WhatsApp alone', () => {
@@ -60,12 +60,12 @@ test('each site gets its own code and link, so chats can be counted per site fro
 });
 
 test('Google Ads on chosen sites: one paused Display campaign, one ad group per site targeting it, its own link; then the week per site', async () => {
-  await p.db.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency) VALUES ('demo', 'google_ads', 'connected', ?, '[]', '1234567890', 'Kemi', 'NGN')`,
+  await p.connectionsDb.run(`INSERT INTO ad_connections (client_id, platform, status, token_box, accounts, account_id, account_name, currency) VALUES ('demo', 'google_ads', 'connected', ?, '[]', '1234567890', 'Kemi', 'NGN')`,
     [seal({ access_token: 'g', refresh_token: 'r', expires_at: Date.now() + 3_600_000 })]);
   for (const [domain, routes] of [['punchng.com', [{ id: 'google_ads_placement' }]], ['thecable.ng', [{ id: 'google_ads_placement' }]], ['direct.ng', [{ id: 'direct_small' }]]] as const) {
     await p.db.run("INSERT INTO site_reports (client_id, domain, bucket, verdict, quality_score, report) VALUES ('demo', ?, 'open_programmatic', 'buy_recommended', 80, ?::jsonb)", [domain, JSON.stringify({ domain, assessment: { availableRoutes: routes } })]);
   }
-  const set = (await p.db.one<{ id: number }>("SELECT id FROM banner_sets WHERE client_id = 'demo' AND status = 'ready' LIMIT 1"))!.id;
+  const set = (await p.mediaDb.one<{ id: number }>("SELECT id FROM banner_sets WHERE client_id = 'demo' AND status = 'ready' LIMIT 1"))!.id;
   const base = { banner_set_id: set, daily_budget: 4000, start_date: '2026-12-22', destination: 'whatsapp' as const, whatsapp_number: '+2348030000000' };
   await assert.rejects(requestDisplay(p.db, 'demo', { ...base, sites: ['direct.ng'] }), /cannot be bought through Google Ads/);
   const id = await requestDisplay(p.db, 'demo', { ...base, sites: ['punchng.com', 'thecable.ng'] });

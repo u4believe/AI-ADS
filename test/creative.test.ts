@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createGateway, type Provider, type ProviderRequest } from '../src/core/ai/gateway.ts';
 import { placeholderPng } from '../src/core/ai/media.ts';
-import { aspectFor, decide, learnPreferences, pollRenders, requestImages, requestVideo, runCreative } from '../src/core/creative.ts';
+import { aspectFor, decide, learnPreferences, pollRenders, requestImages as request, requestVideo, runCreative } from '../src/services/media/creative.ts';
+import { creativeContext } from '../src/core/studio.ts';
 import { setup } from './helpers.ts';
 
 const p = await setup();
+const mdb = p.mediaDb;
+/** Core sends the ad and the business with each request; media keeps them. */
+const requestImages = async (_db: unknown, client: string, campaign: string, hook: string, platform: string) =>
+  request(mdb, client, campaign, hook, platform, await creativeContext(p.db, client, campaign, hook, platform));
 process.env.OPENROUTER_API_KEY = 'sk-or-test';
 delete process.env.AIADS_FAKE_AI;
 
@@ -15,7 +20,7 @@ await p.db.run(`INSERT INTO campaigns (id, client_id, copy_and_briefs) VALUES (?
   { hook_id: 'hk_1', platform: 'instagram', primary_text: 'Handmade totes. Send us a WhatsApp message.', shot_list: ['Close-up of the stitching', 'Woman lifts the bag at her desk'],
     video_script: [{ time: '0-3s', spoken: 'Your laptop deserves better', on_screen: 'Bag on desk' }] },
 ] })]);
-await p.db.run("INSERT INTO brand_assets (client_id, kind, name, mime, data) VALUES ('demo', 'logo', 'logo.png', 'image/png', ?), ('demo', 'product', 'tote.png', 'image/png', ?)", [placeholderPng('1:1'), placeholderPng('1:1')]);
+await mdb.run("INSERT INTO brand_assets (client_id, kind, name, mime, data) VALUES ('demo', 'logo', 'logo.png', 'image/png', ?), ('demo', 'product', 'tote.png', 'image/png', ?)", [placeholderPng('1:1'), placeholderPng('1:1')]);
 
 /** The director (Qwen4 Max) as a stand-in: records what it was sent; the first review asks for a redo. */
 function astra() {
@@ -61,9 +66,9 @@ test('the right shape for each platform; videos are vertical except YouTube in-s
 test('a picture: Qwen4 Max sees the references and directs; GPT Image makes it; it is checked, redone once, and charged', async () => {
   const a = astra();
   const m = media();
-  const gateway = createGateway(p.db, [a.provider]);
+  const gateway = createGateway(mdb, [a.provider]);
   const [first] = await requestImages(p.db, 'demo', CAMPAIGN, 'hk_1', 'instagram');
-  await runCreative(p.db, gateway, 'demo', first, m.f);
+  await runCreative(mdb, gateway, 'demo', first, m.f);
 
   const direction = a.seen.find((r) => r.task === 'creative_direction')!;
   assert.equal(direction.model, 'qwen/qwen4-max', 'Qwen4 Max directs');
@@ -77,46 +82,46 @@ test('a picture: Qwen4 Max sees the references and directs; GPT Image makes it; 
   assert.match(images[1].body.prompt, /Fix from the last try: Real skin texture/);
   assert.equal(a.seen.filter((r) => r.task === 'creative_review')[0].images?.length, 3, 'the review sees the result beside the references');
 
-  const c = await p.db.one<any>('SELECT status, review, mime FROM creatives WHERE id = ?', [first]);
+  const c = await mdb.one<any>('SELECT status, review, mime FROM creatives WHERE id = ?', [first]);
   assert.deepEqual([c.status, c.mime, c.review.verdict], ['ready', 'image/png', 'keep'], 'the better take is kept');
-  const media$ = await p.db.one<{ n: number; usd: number }>("SELECT COUNT(*)::int AS n, SUM(cost_usd_micro)::int AS usd FROM ai_requests WHERE task = 'creative_image' AND client_id = 'demo'");
+  const media$ = await mdb.one<{ n: number; usd: number }>("SELECT COUNT(*)::int AS n, SUM(cost_usd_micro)::int AS usd FROM ai_requests WHERE task = 'creative_image' AND client_id = 'demo'");
   assert.deepEqual([media$!.n, media$!.usd], [2, 80000], 'each generated picture is logged and charged');
 });
 
 test('a video animates a chosen picture; it is collected when the render finishes', async () => {
   const a = astra();
   const m = media();
-  const gateway = createGateway(p.db, [a.provider]);
-  const picture = (await p.db.one<{ id: number }>("SELECT id FROM creatives WHERE client_id = 'demo' AND status = 'ready' AND kind = 'image' LIMIT 1"))!.id;
-  await assert.rejects(requestVideo(p.db, 'rival', picture), /Choose a finished picture/, 'only the owner\'s own pictures');
-  const video = await requestVideo(p.db, 'demo', picture);
-  await runCreative(p.db, gateway, 'demo', video, m.f);
+  const gateway = createGateway(mdb, [a.provider]);
+  const picture = (await mdb.one<{ id: number }>("SELECT id FROM creatives WHERE client_id = 'demo' AND status = 'ready' AND kind = 'image' LIMIT 1"))!.id;
+  await assert.rejects(requestVideo(mdb, 'rival', picture), /Choose a finished picture/, 'only the owner\'s own pictures');
+  const video = await requestVideo(mdb, 'demo', picture);
+  await runCreative(mdb, gateway, 'demo', video, m.f);
   const start = m.calls.find((c) => c.url.endsWith('/videos'))!.body;
   assert.equal(start.frame_images[0].frame_type, 'first_frame');
   assert.equal(start.duration, 30, 'clamped to what Muse Video 2 allows');
   assert.equal(start.model, 'meta/muse-video-2');
   assert.equal(start.aspect_ratio, '9:16');
-  assert.equal((await p.db.one<{ s: string }>('SELECT status AS s FROM creatives WHERE id = ?', [video]))!.s, 'rendering');
+  assert.equal((await mdb.one<{ s: string }>('SELECT status AS s FROM creatives WHERE id = ?', [video]))!.s, 'rendering');
 
-  assert.equal(await pollRenders(p.db, m.f), 0, 'still rendering');
-  assert.equal(await pollRenders(p.db, m.f), 1);
-  const v = await p.db.one<any>('SELECT status, mime FROM creatives WHERE id = ?', [video]);
+  assert.equal(await pollRenders(mdb, m.f), 0, 'still rendering');
+  assert.equal(await pollRenders(mdb, m.f), 1);
+  const v = await mdb.one<any>('SELECT status, mime FROM creatives WHERE id = ?', [video]);
   assert.deepEqual([v.status, v.mime], ['ready', 'video/mp4']);
 });
 
 test('the owner\'s decisions teach Craft what they like, and the next direction follows it', async () => {
   const a = astra();
-  const gateway = createGateway(p.db, [a.provider]);
-  const picture = (await p.db.one<{ id: number }>("SELECT id FROM creatives WHERE client_id = 'demo' AND status = 'ready' AND kind = 'image' LIMIT 1"))!.id;
-  await assert.rejects(decide(p.db, 'rival', picture, 'accepted'), /not ready or not yours/);
-  await decide(p.db, 'demo', picture, 'accepted', 'Feels like our real office');
-  assert.ok(await p.db.one("SELECT 1 FROM jobs WHERE client_id = 'demo' AND stage = 'creative_learn' AND status = 'queued'"));
-  await learnPreferences(p.db, gateway, 'demo');
+  const gateway = createGateway(mdb, [a.provider]);
+  const picture = (await mdb.one<{ id: number }>("SELECT id FROM creatives WHERE client_id = 'demo' AND status = 'ready' AND kind = 'image' LIMIT 1"))!.id;
+  await assert.rejects(decide(mdb, 'rival', picture, 'accepted'), /not ready or not yours/);
+  await decide(mdb, 'demo', picture, 'accepted', 'Feels like our real office');
+  assert.ok(await mdb.one("SELECT 1 FROM jobs WHERE client_id = 'demo' AND kind = 'creative_learn' AND status = 'queued'"), 'media queues the learning in its own queue');
+  await learnPreferences(mdb, gateway, 'demo');
   assert.match(a.seen.find((r) => r.task === 'creative_learn')!.user, /Feels like our real office/);
-  assert.equal((await p.db.one<{ notes: string }>("SELECT notes FROM creative_profiles WHERE client_id = 'demo'"))!.notes, '- Likes real Lagos offices in daylight.');
+  assert.equal((await mdb.one<{ notes: string }>("SELECT notes FROM creative_profiles WHERE client_id = 'demo'"))!.notes, '- Likes real Lagos offices in daylight.');
 
   const [next] = await requestImages(p.db, 'demo', CAMPAIGN, 'hk_1', 'instagram');
-  await runCreative(p.db, gateway, 'demo', next, media().f);
+  await runCreative(mdb, gateway, 'demo', next, media().f);
   assert.match(a.seen.filter((r) => r.task === 'creative_direction').at(-1)!.user, /WHAT THIS OWNER LIKES\n- Likes real Lagos offices/);
 });
 

@@ -15,9 +15,11 @@
  *   (youTubeVideoUploads, unlisted), then one googleAds:mutate creates budget, campaign (PAUSED), location, ad group,
  *   assets and the Demand Gen video ad. Creating ads needs Basic access for the Cloud project.
  */
+import { media } from './services.ts';
 import { createHash } from 'node:crypto';
 import type { Db } from './db.ts';
-import { graph } from './connections.ts';
+import { graph } from '../services/connections/connections.ts';
+import { connections } from './services.ts';
 import { open } from './secrets.ts';
 
 export class PublishError extends Error {}
@@ -51,15 +53,16 @@ function landing(s: PublishSettings): string {
 
 /** Checks what the owner chose and queues the publish job. Every ad must use a picture or video the owner kept. */
 export async function requestPublish(db: Db, clientId: string, campaignId: string, platform: 'meta' | 'tiktok' | 'google_ads', s: PublishSettings): Promise<number> {
-  const conn = await db.one<{ account_id: string | null }>("SELECT account_id FROM ad_connections WHERE client_id = ? AND platform = ? AND status = 'connected'", [clientId, platform]);
+  const conn = (await connections().list(clientId)).find((c) => c.platform === platform && c.status === 'connected');
   if (!conn?.account_id) throw new PublishError('Connect this platform and choose the ad account first (Connected accounts).');
   if (!s.ads.length) throw new PublishError('Choose at least one ad, with a picture or video you kept.');
   if (!(s.daily_budget > 0)) throw new PublishError('Set a daily budget.');
   if (!(s.age_min >= 18 && s.age_max <= 65 && s.age_min < s.age_max)) throw new PublishError('Ages must be between 18 and 65.');
   if (platform === 'meta' && !s.page_id) throw new PublishError('Choose the Facebook Page your ads run from.');
   if (platform !== 'meta' || s.destination === 'website') landing(s);
+  const kept = await media().creatives(clientId, { campaignId, ready: true });
   for (const a of s.ads) {
-    const c = await db.one<{ kind: string; decision: string | null }>("SELECT kind, decision FROM creatives WHERE id = ? AND client_id = ? AND campaign_id = ? AND status = 'ready'", [a.creative_id, clientId, campaignId]);
+    const c = kept.find((x) => x.id === a.creative_id);
     if (!c || c.decision !== 'accepted') throw new PublishError('Each ad needs a picture or video you kept in the studio.');
     if (platform !== 'meta' && c.kind !== 'video') throw new PublishError(`${platform === 'tiktok' ? 'TikTok' : 'YouTube'} ads need a video: make one from a picture in the studio.`);
   }
@@ -71,9 +74,9 @@ export async function requestPublish(db: Db, clientId: string, campaignId: strin
 
 /** Facebook Pages the owner manages (Meta needs one to run ads from), and whether publishing was allowed when connecting. */
 export async function metaPublishSetup(db: Db, clientId: string, fetchImpl: typeof fetch = fetch): Promise<{ pages: { id: string; name: string }[]; canPublish: boolean }> {
-  const c = await db.one<{ token_box: string }>("SELECT token_box FROM ad_connections WHERE client_id = ? AND platform = 'meta' AND status = 'connected'", [clientId]);
+  const c = await connections().accessToken(clientId, 'meta', 'publishing setup: pages and permissions');
   if (!c) return { pages: [], canPublish: false };
-  const token = open<{ access_token: string }>(c.token_box).access_token;
+  const token = c.access_token;
   const perms = await graph<{ data?: { permission: string; status: string }[] }>(fetchImpl, 'me/permissions', { access_token: token }).catch(() => ({ data: [] }));
   const granted = new Set((perms.data ?? []).filter((p) => p.status === 'granted').map((p) => p.permission));
   const pages = await graph<{ data?: { id: string; name: string }[] }>(fetchImpl, 'me/accounts', { access_token: token, fields: 'id,name', limit: '100' }).catch(() => ({ data: [] }));
@@ -90,9 +93,9 @@ export async function runPublish(db: Db, clientId: string, publicationId: number
   const created: Record<string, any> = pub.created ?? {};
   const save = async () => db.run('UPDATE publications SET created = ?::jsonb, updated_at = now() WHERE id = ?', [JSON.stringify(created), publicationId]);
   try {
-    const conn = await db.one<{ token_box: string; account_id: string }>("SELECT token_box, account_id FROM ad_connections WHERE client_id = ? AND platform = ? AND status = 'connected'", [clientId, pub.platform]);
+    const conn = await connections().accessToken(clientId, pub.platform, `publishing ${pub.campaign_id}`);
     if (!conn?.account_id) throw new PublishError('The ad account is no longer connected.');
-    const token = open<{ access_token: string; refresh_token?: string; expires_at?: number }>(conn.token_box);
+    const token = { access_token: conn.access_token };
     const s: PublishSettings = pub.settings;
     const c = await db.one<{ copy_and_briefs: any; goal: string | null }>('SELECT copy_and_briefs, goal FROM campaigns WHERE id = ? AND client_id = ?', [pub.campaign_id, clientId]);
     const name = `Craft — ${c?.goal ?? pub.campaign_id}`.slice(0, 100);
@@ -100,19 +103,18 @@ export async function runPublish(db: Db, clientId: string, publicationId: number
     const ads: AdToPublish[] = [];
     for (const a of s.ads) {
       const ad = textPlatform.map((p) => c?.copy_and_briefs?.ads?.find((x: any) => x.hook_id === a.hook_id && x.platform === p)).find(Boolean);
-      const m = await db.one<{ kind: string; mime: string; data: Buffer; source_creative_id: number | null }>('SELECT kind, mime, data, source_creative_id FROM creatives WHERE id = ? AND client_id = ?', [a.creative_id, clientId]);
+      const m = await media().creativeFile(clientId, a.creative_id);
       if (!ad || !m) throw new PublishError('An ad or its picture is missing.');
-      const source = m.source_creative_id ? await db.one<{ mime: string; data: Buffer }>('SELECT mime, data FROM creatives WHERE id = ?', [m.source_creative_id]) : null;
       ads.push({ hook_id: a.hook_id, text: ad.primary_text, headline: ad.headline ?? null, cta: ad.call_to_action ?? null, youtube: ad.youtube, tiktok: ad.tiktok,
-        media: { kind: m.kind, mime: m.mime, data: Buffer.from(m.data), ...(source ? { source: { mime: source.mime, data: Buffer.from(source.data) } } : {}) } });
+        media: { kind: m.kind, mime: m.mime, data: m.data, ...(m.source ? { source: m.source } : {}) } });
     }
     if (pub.platform === 'meta') await publishMeta(token.access_token, conn.account_id, name, s, ads, created, save, fetchImpl);
     else if (pub.platform === 'tiktok') await publishTikTok(token.access_token, conn.account_id, name, s, ads, created, save, fetchImpl);
-    else await publishGoogle(db, clientId, token, conn.account_id, name, s, ads, created, save, fetchImpl);
+    else await publishGoogle(db, clientId, token.access_token, conn.account_id, name, s, ads, created, save, fetchImpl);
     await save();
     await db.run("UPDATE publications SET status = 'done', error = NULL, updated_at = now() WHERE id = ?", [publicationId]);
     // What went into a published ad counts most when Craft learns what the owner likes.
-    for (const a of s.ads) await db.run('UPDATE creatives SET used = true WHERE client_id = ? AND id = ?', [clientId, a.creative_id]);
+    await media().markUsed(clientId, s.ads.map((a) => a.creative_id));
   } catch (err) {
     await save();
     await db.run("UPDATE publications SET status = 'failed', error = ?, updated_at = now() WHERE id = ?", [(err instanceof Error ? err.message : String(err)).slice(0, 800), publicationId]);
@@ -256,15 +258,6 @@ async function publishTikTok(token: string, advertiser: string, name: string, s:
 
 const GA = 'https://googleads.googleapis.com/v26';
 
-export async function googleFreshToken(db: Db, clientId: string, t: { access_token: string; refresh_token?: string; expires_at?: number }, f: typeof fetch): Promise<string> {
-  if (t.expires_at && t.expires_at > Date.now() + 60_000) return t.access_token;
-  const res = await f('https://oauth2.googleapis.com/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({ client_id: process.env.GOOGLE_ADS_CLIENT_ID ?? '', client_secret: process.env.GOOGLE_ADS_CLIENT_SECRET ?? '', refresh_token: t.refresh_token ?? '', grant_type: 'refresh_token' }) });
-  const json = (await res.json().catch(() => ({}))) as any;
-  if (!json.access_token) throw new PublishError('Google access has ended: connect Google Ads again.');
-  return json.access_token;
-}
-
 export async function gaCall(f: typeof fetch, token: string, path: string, body: unknown): Promise<any> {
   const res = await f(`${GA}${path}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
   const json = (await res.json().catch(() => ({}))) as any;
@@ -299,8 +292,7 @@ async function uploadToYouTube(f: typeof fetch, token: string, customer: string,
   return step.youtube_id;
 }
 
-async function publishGoogle(db: Db, clientId: string, tokens: { access_token: string; refresh_token?: string; expires_at?: number }, customer: string, name: string, s: PublishSettings, ads: AdToPublish[], created: Record<string, any>, save: Save, f: typeof fetch) {
-  const token = await googleFreshToken(db, clientId, tokens, f);
+async function publishGoogle(db: Db, clientId: string, token: string, customer: string, name: string, s: PublishSettings, ads: AdToPublish[], created: Record<string, any>, save: Save, f: typeof fetch) {
   const url = landing(s);
   created.ads ??= {};
   const videos: string[] = [];
@@ -312,7 +304,8 @@ async function publishGoogle(db: Db, clientId: string, tokens: { access_token: s
     if (!created.geo) throw new PublishError('Google Ads did not return Nigeria as a location.');
     await save();
   }
-  const logo = await db.one<{ data: Buffer }>("SELECT data FROM brand_assets WHERE client_id = ? AND kind = 'logo' ORDER BY created_at DESC LIMIT 1", [clientId]);
+  const logoBytes = await media().logo(clientId);
+  const logo = logoBytes ? { data: logoBytes } : null;
   const rn = (type: string, n: number) => `customers/${customer}/${type}/${n}`;
   const first = ads[0];
   const yt = first.youtube ?? {};

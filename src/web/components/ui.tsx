@@ -85,8 +85,8 @@ export function Stat({ label, value, tone }: { label: string; value: React.React
   );
 }
 
-export function Pill({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'brand' | 'warn' }) {
-  const tones = { neutral: 'bg-raised text-muted border-line', brand: 'bg-brand-soft text-pink-300 border-brand/25', warn: 'bg-warn-soft text-warn border-warn/20' };
+export function Pill({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'brand' | 'warn' | 'good' | 'bad' }) {
+  const tones = { neutral: 'bg-raised text-muted border-line', brand: 'bg-brand-soft text-pink-300 border-brand/25', warn: 'bg-warn-soft text-warn border-warn/20', good: 'bg-good-soft text-good border-good/20', bad: 'bg-bad-soft text-bad border-bad/20' };
   return <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${tones[tone]}`}>{children}</span>;
 }
 

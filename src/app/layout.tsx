@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { APP_NAME } from '../web/brand.ts';
 import { RegisterServiceWorker } from '../web/components/pwa.tsx';
+import { UsageBeacon } from '../web/components/usage.tsx';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -30,6 +31,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="min-h-screen overflow-x-hidden antialiased">
         {children}
         <RegisterServiceWorker />
+        <UsageBeacon />
       </body>
     </html>
   );

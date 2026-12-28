@@ -1,4 +1,5 @@
 /** Demo data so the pipeline can be run before any screen exists. Safe to run twice. */
+import { billing } from './services.ts';
 import { randomUUID } from 'node:crypto';
 import { runTool, type Caller, type Platform } from './gate.ts';
 import { TOOLS } from './tools/index.ts';
@@ -7,9 +8,8 @@ export async function seed(p: Platform, id = 'demo') {
   const { db } = p;
   await db.run('INSERT INTO users (id, email) VALUES (?,?) ON CONFLICT DO NOTHING', [`user_${id}`, `${id}@example.test`]);
   await db.run('INSERT INTO businesses (id, user_id, name) VALUES (?,?,?) ON CONFLICT DO NOTHING', [id, `user_${id}`, 'Adunni Bags']);
-  // A paid-up plan, so the app's agents are allowed to work for the demo business.
-  await db.run(
-    "INSERT INTO subscriptions (client_id, plan_code, status, period_start, period_end) VALUES (?, 'starter', 'active', now(), now() + interval '30 days') ON CONFLICT DO NOTHING", [id]);
+  // A paid-up plan (billing keeps it), so the app's agents are allowed to work for this business.
+  await billing().grantPlan(id, 'starter');
   const answers: Record<string, string> = {
     business_name: 'Adunni Bags',
     business_type: 'fashion_retail',

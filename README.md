@@ -105,6 +105,17 @@ Keys for each are in `.env.example`. BigQuery queries are capped at 25 GB scanne
 
 Settings are listed in `.env.example`.
 
+## Services: core, billing and media
+
+Craft runs as services from this repository: **core** (web app, campaigns), **billing** (plans, Paystack, the
+ledger, AI allowances), **media** (creative studio, banners), **connections** (owners' ad accounts and their tokens)
+and the **mobile API** (the app's backend). Each has its own Postgres schema and
+talks to the others through signed calls and events (Redis Streams). Locally, with `BILLING_URL`, `MEDIA_URL` and
+`REDIS_URL` unset, billing and media run inside the web app and worker, so `npm run dev` and `npm run worker` are still
+all you need. To run them apart: `npm run db:up` (Postgres and Redis), then `npm run billing` and `npm run media` with
+those settings. See [docs/architecture.md](docs/architecture.md), and [docs/teams.md](docs/teams.md) for working as a
+web team and a mobile team. Service levels are at /admin/sli.
+
 ## How it fits together
 
 ```

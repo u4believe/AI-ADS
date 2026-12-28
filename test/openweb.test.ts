@@ -1,7 +1,7 @@
 /** Buying on open websites: safe fetching, site reports, isolation between businesses, who may move money, and escrow. */
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { trialBalance } from '../src/core/ledger.ts';
+import { trialBalance } from '../src/services/billing/ledger.ts';
 import { auditCampaign } from '../src/core/openweb/audit.ts';
 import { buildMediaPlan } from '../src/core/openweb/plan.ts';
 import { checkUrl, isPublicAddress, normaliseSite, robotsAllows, safeLookup, setFetcherForTests, type FetchTextResult } from '../src/core/openweb/net.ts';
@@ -83,7 +83,7 @@ test('human checks belong to one business; agents can read and plan but never re
   const mine = await ok(p, as('owner_ui'), 'site_full_report', { site: 'lagosblog.ng' });
   assert.ok(mine.assessment.killListHits.includes('Won\'t give live analytics access'));
   // Another business sees none of it.
-  await p.db.run("INSERT INTO subscriptions (client_id, plan_code, status, period_start, period_end) VALUES ('rival', 'starter', 'active', now(), now() + interval '30 days') ON CONFLICT DO NOTHING");
+  await p.billing.grantPlan('rival', 'starter');
   const theirs = await ok(p, as('owner_ui', 'rival'), 'site_full_report', { site: 'lagosblog.ng' });
   assert.equal(theirs.manualChecks, null);
   assert.ok(!theirs.assessment.killListHits.includes('Won\'t give live analytics access'));
@@ -154,9 +154,10 @@ test('a direct booking: guardrails from Craft’s own records, funding, staged r
   assert.deepEqual(now.balance_ngn, { held: 0, released: 31500, refunded: 13500 });
   assert.ok(now.events.map((e: any) => e.event).join(',').startsWith('created,funded,stage_released,stage_released,refunded'));
 
-  // The ledger balances, and nothing is left held for this booking.
-  for (const c of ['NGN_KOBO', 'USD_MICRO']) assert.equal((await trialBalance(p.db)).filter((r) => r.currency === c).reduce((n, r) => n + r.balance, 0), 0);
-  const held = (await trialBalance(p.db)).find((r) => r.account === 'liability:escrow_held')?.balance ?? 0;
+  // The ledger balances, and nothing is left held for this booking (the postings reach billing as events).
+  await p.pump();
+  for (const c of ['NGN_KOBO', 'USD_MICRO']) assert.equal((await trialBalance(p.billingDb)).filter((r) => r.currency === c).reduce((n, r) => n + r.balance, 0), 0);
+  const held = (await trialBalance(p.billingDb)).find((r) => r.account === 'liability:escrow_held')?.balance ?? 0;
   assert.equal(held, 0);
   // History can't be edited; another business can't see the booking.
   await assert.rejects(p.db.run("UPDATE open_web_booking_events SET detail = 'x' WHERE booking_id = ?", [b.id]));

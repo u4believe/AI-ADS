@@ -12,12 +12,13 @@
  */
 import { z } from 'zod';
 import type { Gateway } from './ai/gateway.ts';
-import { graph, graphAll } from './connections.ts';
+import { graph, graphAll } from '../services/connections/connections.ts';
 import { open } from './secrets.ts';
 import type { Db, Q } from './db.ts';
 import { BUSINESS_TYPES, CONVERTS_WHERE } from './interview.ts';
 import { creativeWords } from './meta/marketing.ts';
 import * as P from './pipeline/prompts.ts';
+import { connections } from './services.ts';
 
 const INTERNAL_CLIENT = 'craft_internal';
 
@@ -85,10 +86,9 @@ const PrefillOut = z.object({
 
 /** Run by the worker after the owner connects Meta and picks an account. Returns how many suggestions were saved. */
 export async function suggestFromMeta(db: Db, gateway: Gateway, clientId: string, fetchImpl: typeof fetch = fetch): Promise<number> {
-  const c = await db.one<{ token_box: string; account_id: string | null; currency: string | null }>(
-    "SELECT token_box, account_id, currency FROM ad_connections WHERE client_id = ? AND platform = 'meta' AND status = 'connected'", [clientId]);
-  if (!c?.account_id) return 0;
-  const s = await metaSignals(open<{ access_token: string }>(c.token_box).access_token, c.account_id, c.currency, fetchImpl);
+  const c = await connections().accessToken(clientId, 'meta', 'interview suggestions');
+  if (!c) return 0;
+  const s = await metaSignals(c.access_token, c.account_id, c.currency, fetchImpl);
   if (!s.ads.length) return 0;
   const n = s.ads.length;
   const suggestions: { question: string; value: string; evidence: string }[] = [];

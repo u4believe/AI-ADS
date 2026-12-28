@@ -14,6 +14,8 @@
  * money: the report ends with the total. Without --model or --compare it uses the production routing,
  * escalation included, and reports how often a task escalated.
  */
+import { billing } from '../core/services.ts';
+import { migrateAll } from '../core/services.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -68,7 +70,7 @@ await admin.connect();
 await admin.query('CREATE SCHEMA IF NOT EXISTS testset');
 await admin.end();
 const db = openDb(defaultDatabaseUrl(), 'testset');
-await migrate(db);
+await migrateAll(db);
 const platform = openPlatform(db);
 await seed(platform, 'demo'); // starter patterns and swipe file
 // Every run starts from no test businesses, so hooks left from earlier runs never count as "another business's".
@@ -162,7 +164,8 @@ for (const run of runs) {
       // Its outputs are already captured for the report; AI costs are kept.
       await db.run("DELETE FROM businesses WHERE id = ? OR id LIKE ? ESCAPE '!'", [b.id, `${b.id.replace(/[!_%]/g, '!$&')}!_!_m%`]);
       await db.run('INSERT INTO businesses (id, name) VALUES (?,?)', [clientId, label]);
-      await db.run("INSERT INTO subscriptions (client_id, plan_code, status, period_start, period_end) VALUES (?, 'growth', 'active', now(), now() + interval '30 days')", [clientId]);
+      // A paid-up plan (billing keeps it), so the app's agents are allowed to work for this business.
+      await billing().grantPlan(clientId, 'growth');
       for (const [q, a] of Object.entries(b.answers)) await db.run('INSERT INTO interview_answers (client_id, question, answer) VALUES (?,?,?)', [clientId, q, a]);
       const { campaign_id } = await owner(platform, clientId, 'start_campaign', { goal: 'More sales this month' });
       const ctx = { platform, gateway, clientId, campaignId: campaign_id };

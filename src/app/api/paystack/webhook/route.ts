@@ -1,21 +1,20 @@
-import { handleWebhook, verifySignature } from '../../../../core/billing.ts';
-import { db } from '../../../../web/server.ts';
+import { billing } from '../../../../core/services.ts';
+import { platform } from '../../../../web/server.ts';
 
-/** Paystack's webhook. Only signed requests are believed; a replayed event changes nothing. */
+/**
+ * Paystack's webhook. The address Paystack calls stays here; the event is handed to billing as it arrived, and billing
+ * checks Paystack's signature itself. Only signed requests are believed; a replayed event changes nothing.
+ */
 export async function POST(req: Request) {
-  const key = process.env.PAYSTACK_SECRET_KEY;
-  if (!key) {
-    console.error('Paystack webhook received but PAYSTACK_SECRET_KEY is not set.');
-    return new Response('Payments are not configured', { status: 503 });
-  }
+  await platform();   // migrations, in one-process mode
   const raw = await req.text();
-  if (!verifySignature(raw, req.headers.get('x-paystack-signature'), key)) return new Response('Bad signature', { status: 401 });
-  let event: { event: string; data: unknown };
   try {
-    event = JSON.parse(raw);
-  } catch {
-    return new Response('Bad JSON', { status: 400 });
+    const out = await billing().paystackWebhook(raw, req.headers.get('x-paystack-signature'));
+    if (!out.ok) return new Response('Bad signature', { status: 401 });
+    return Response.json({ received: true, result: out.result });
+  } catch (err) {
+    console.error('Paystack webhook could not be handed to billing:', err);
+    // Paystack retries a failed webhook, so nothing is lost while billing is unreachable.
+    return new Response('Try again later', { status: 503 });
   }
-  const result = await handleWebhook(await db(), event as any);
-  return Response.json({ received: true, result });
 }

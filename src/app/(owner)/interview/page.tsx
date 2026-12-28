@@ -5,7 +5,7 @@ import { askMoreFollowupsAction, saveAnswerAction, saveFollowupAction, skipFollo
 import { AutoRefresh, DictateButton } from '../../../web/components/client.tsx';
 import { currentFollowups, followupState, MAX_ROUNDS, requestFollowups } from '../../../core/followups.ts';
 import { suggestionsFor } from '../../../core/prefill.ts';
-import { connectionSetup } from '../../../core/connections.ts';
+import { connections } from '../../../core/services.ts';
 import { Button, ButtonLink, Card, ErrorFromQuery, inputClass, Notice, Page } from '../../../web/components/ui.tsx';
 import { asOwnerOk, db, requireOwner } from '../../../web/server.ts';
 
@@ -142,8 +142,8 @@ export default async function Interview({ searchParams }: { searchParams: Promis
   const suggestion = current.key in profile ? undefined : (await suggestionsFor(await db(), s.clientId)).get(current.key);
   const value = current.key in profile ? String(profile[current.key]) : suggestion?.value ?? '';
   // Early in the interview, owners who already advertise can connect Meta and have answers suggested from their ads.
-  const offerMeta = answered < 4 && connected !== 'meta' && connectionSetup('meta').ready
-    && !(await (await db()).one("SELECT 1 FROM ad_connections WHERE client_id = ? AND platform = 'meta'", [s.clientId]));
+  const offerMeta = answered < 4 && connected !== 'meta' && (await connections().setup('meta')).ready
+    && !(await connections().list(s.clientId)).some((c) => c.platform === 'meta');
   return (
     <Page title="Your business">
       <div className="h-1.5 overflow-hidden rounded-full bg-line" aria-label={`${answered} of ${questions.length} answered`}>

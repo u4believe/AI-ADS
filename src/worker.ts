@@ -1,9 +1,19 @@
 /** Runs pipeline jobs. Start with: npm run worker */
+import { migrateAll } from './core/services.ts';
 import { pruneTokens } from './core/apiauth.ts';
 import { join } from 'node:path';
-import { sendPlanReminders } from './core/reminders.ts';
-import { syncAllConnections } from './core/connections.ts';
-import { pollRenders } from './core/creative.ts';
+import { coreHandlers } from './core/handlers.ts';
+import { checkSlos } from './core/alerts.ts';
+import { pruneActivity } from './core/activity.ts';
+import { billingIsLocal, connectionsIsLocal, localBillingDb, localConnectionsDb, localMediaDb, mediaIsLocal } from './core/services.ts';
+import { connectionHandlers } from './services/connections/handlers.ts';
+import { connectionsTimed } from './services/connections/main.ts';
+import { mediaHandlers } from './services/media/handlers.ts';
+import { mediaTimed, startMediaWorker } from './services/media/main.ts';
+import { bus } from './platform/bus.ts';
+import { startLoops } from './platform/runner.ts';
+import { billingHandlers } from './services/billing/handlers.ts';
+import { billingTimed } from './services/billing/main.ts';
 import { emailFromEnv } from './core/email.ts';
 import { createGateway, describeRouting, routingProblems } from './core/ai/gateway.ts';
 import { providersFromEnv } from './core/ai/providers.ts';
@@ -37,24 +47,31 @@ try {
 }
 
 const db = openDb();
-await migrate(db);
+await migrateAll(db);
 const platform = openPlatform(db);
 const gateway = createGateway(db, providers);
 
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { stopping = true; });
 
+// Events: core sends its outbox and handles what others send it. In one-process mode billing runs here too.
+// Every five minutes: check the SLOs and email the admins about any that are missed.
+const loops = [startLoops({ service: 'core', db, bus: bus(), handlers: coreHandlers(db), timed: [{ name: 'SLO check', everyMs: 5 * 60_000, run: () => checkSlos(db) }, { name: 'usage tidy-up', everyMs: 24 * 60 * 60_000, run: () => pruneActivity(db) }] })];
+if (billingIsLocal()) loops.push(startLoops({ service: 'billing', db: localBillingDb(), bus: bus(), handlers: billingHandlers(localBillingDb()), timed: billingTimed(localBillingDb()) }));
+// In one-process mode the media service runs here too: its events, its timed jobs and its own job queue.
+const mediaWorker = mediaIsLocal() ? startMediaWorker(localMediaDb(), createGateway(localMediaDb(), providers)) : null;
+if (mediaIsLocal()) loops.push(startLoops({ service: 'media', db: localMediaDb(), bus: bus(), handlers: mediaHandlers(localMediaDb()), timed: mediaTimed(localMediaDb()) }));
+if (connectionsIsLocal()) loops.push(startLoops({ service: 'connections', db: localConnectionsDb(), bus: bus(), handlers: connectionHandlers(localConnectionsDb()), timed: connectionsTimed(localConnectionsDb()) }));
+console.log(`aiads worker: media ${mediaIsLocal() ? 'runs in this process' : `is the service at ${process.env.MEDIA_URL}`}`);
+console.log(`aiads worker: billing ${billingIsLocal() ? 'runs in this process' : `is the service at ${process.env.BILLING_URL}`}; events ${process.env.REDIS_URL ? 'through Redis' : 'in this process'}`);
 console.log('aiads worker: waiting for jobs');
 let lastSweep = 0;
 let lastLearn = 0;
-let lastReminders = 0;
 const DAY = 24 * 60 * 60_000;
 /** Once a day: pull connected Meta ad accounts, then break down new ads so the memory learns from them. */
 async function dailyLearning() {
   await pruneTokens(db).catch((err) => console.error('aiads worker: pruning app sign-ins failed:', err));
-  // Owners' connected TikTok and Google Ads accounts: yesterday's results per ad.
-  const conns = await syncAllConnections(db).catch((err) => { console.error('aiads worker: connected accounts failed:', err); return null; });
-  if (conns && (conns.done || conns.failed)) console.log(`aiads worker: connected accounts updated: ${conns.done}${conns.failed ? `, ${conns.failed} failed` : ''}`);
+  // Owners' connected accounts sync in the connections service (in this process in one-process mode).
   if (process.env.META_MARKETING_TOKEN && !fake) {
     const r = await syncAll(db, metaClient());
     for (const d of r.done) console.log(`aiads worker: synced ${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`);
@@ -68,15 +85,7 @@ async function dailyLearning() {
 while (!stopping) {
   if (Date.now() - lastSweep > 60_000) {
     await requeueStale(db);
-    // Video clips render on the model's side; finished ones are collected here.
-    await pollRenders(db).catch((err) => console.error('aiads worker: video renders:', err));
     lastSweep = Date.now();
-  }
-  if (Date.now() - lastReminders > 60 * 60_000) {
-    lastReminders = Date.now();
-    await sendPlanReminders(db)
-      .then((r) => { if (r.sent || r.failed) console.log(`aiads worker: plan reminders: ${r.sent} sent${r.failed ? `, ${r.failed} failed (retried next hour)` : ''}`); })
-      .catch((err) => console.error('aiads worker: plan reminders failed:', err instanceof Error ? err.message : err));
   }
   if (Date.now() - lastLearn > DAY) {
     lastLearn = Date.now();
@@ -88,4 +97,5 @@ while (!stopping) {
   });
   if (!worked) await new Promise((r) => setTimeout(r, 1000));
 }
+await Promise.all([...loops.map((l) => l.stop()), mediaWorker?.stop()]);
 await db.close();

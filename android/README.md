@@ -4,8 +4,8 @@ The owner's app: sign in with an emailed code, answer the business interview, ru
 (offers, angles, hooks, ads), copy the finished package, see connected-account results, and get a notification
 when each step is ready. The creative studio, publishing, website ads and the back office stay on the website.
 
-Kotlin, Jetpack Compose, OkHttp and kotlinx.serialization. It talks to Craft's versioned API (`/api/v1/…` in the
-web app), signs in with short-lived access tokens and single-use refresh tokens, and keeps them encrypted with a
+Kotlin, Jetpack Compose, OkHttp and kotlinx.serialization. It talks to Craft's versioned mobile API (`/api/v1/…`,
+written down in `docs/api/openapi.json`), signs in with short-lived access tokens and single-use refresh tokens, and keeps them encrypted with a
 key in the Android Keystore.
 
 ## Build on Windows (WSL) or any Linux/macOS machine
@@ -25,7 +25,7 @@ Install the debug build on a phone with USB debugging on: `adb install app/build
 
 | Setting | What it is |
 | --- | --- |
-| `craft.apiBase` | Where Craft runs. `http://10.0.2.2:3000` reaches `npm run dev` on your computer from the Android emulator. For a real phone use your live address (`https://…`); release builds only allow HTTPS. |
+| `craft.apiBase` | The mobile API: the mobile service's address once it runs on its own (`npm run mobile-api`, see `docs/teams.md`), or the web app's address in one-process mode. `http://10.0.2.2:3000` reaches `npm run dev` on your computer from the Android emulator. For a real phone use your live address (`https://…`); release builds only allow HTTPS. |
 | `craft.firebase.appId`, `apiKey`, `projectId`, `senderId` | Push notifications. Create a Firebase project, add an Android app with package `ng.craft.app`, and copy the values from Project settings → Your apps. Left empty, the app works without notifications. |
 
 The server also needs `FIREBASE_SERVICE_ACCOUNT_JSON` (Project settings → Service accounts → Generate new private key)

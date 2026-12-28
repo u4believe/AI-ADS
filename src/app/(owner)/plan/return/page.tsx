@@ -1,4 +1,5 @@
 import { usageFor } from '../../../../core/usage.ts';
+import { billing } from '../../../../core/services.ts';
 import { AutoRefresh } from '../../../../web/components/client.tsx';
 import { ButtonLink, Card, Notice, Page } from '../../../../web/components/ui.tsx';
 import { db, naira, requireOwner } from '../../../../web/server.ts';
@@ -9,8 +10,7 @@ export default async function PaymentReturn({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const reference = sp.reference ?? sp.trxref ?? '';
   const d = await db();
-  const payment = await d.one<{ status: string; amount_kobo: number; paid_at: Date | null; plan_code: string }>(
-    'SELECT status, amount_kobo, paid_at, plan_code FROM payments WHERE reference = ? AND client_id = ?', [reference, s.clientId]);
+  const payment = reference ? await billing().payment(s.clientId, reference) : null;
   const usage = await usageFor(d, s.clientId);
   return (
     <Page title={payment?.status === 'paid' ? 'Payment received' : 'Confirming your payment'}>

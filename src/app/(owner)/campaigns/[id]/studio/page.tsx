@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { MAX_ASSETS, preferenceNotes } from '../../../../../core/creative.ts';
+import { MAX_ASSETS } from '../../../../../services/media/api.ts';
+import { media } from '../../../../../core/services.ts';
 import { decideCreativeAction, deleteAssetAction, makeImagesAction, makeVideoAction } from '../../../../../web/actions.ts';
 import { AutoRefresh } from '../../../../../web/components/client.tsx';
 import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../../../web/components/ui.tsx';
@@ -20,9 +21,9 @@ export default async function Studio({ params, searchParams }: { params: Promise
   const ads: any[] = campaign.copy_and_briefs?.ads ?? [];
   const hooks = new Map((await d.all<{ id: string; text: string }>('SELECT id, text FROM hooks WHERE campaign_id = ?', [id])).map((h) => [h.id, h.text]));
   const [assets, creatives, notes] = await Promise.all([
-    d.all<{ id: number; kind: string; name: string | null }>('SELECT id, kind, name FROM brand_assets WHERE client_id = ? ORDER BY created_at DESC', [s.clientId]),
-    d.all<any>(`SELECT id, hook_id, platform, kind, status, review, decision, error, source_creative_id, mime FROM creatives WHERE campaign_id = ? AND client_id = ? ORDER BY created_at`, [id, s.clientId]),
-    preferenceNotes(d, s.clientId),
+    media().assets(s.clientId),
+    media().creatives(s.clientId, { campaignId: id }).then((list) => list.slice().reverse()),   // oldest first
+    media().preferenceNotes(s.clientId),
   ]);
   const pending = creatives.some((c) => ['queued', 'working', 'rendering'].includes(c.status));
 

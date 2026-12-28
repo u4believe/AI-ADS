@@ -7,6 +7,7 @@
  *   AIADS_ROLE       developer | strategist | copywriter | critic | compliance (default: developer)
  *   DATABASE_URL     Postgres (default: the local docker-compose database)
  */
+import { migrateAll } from '../../core/services.ts';
 import { join } from 'node:path';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { migrate, openDb } from '../../core/db.ts';
@@ -28,7 +29,7 @@ if (!MODEL_ROLES.includes(role)) {
 }
 
 const db = openDb();
-await migrate(db);
+await migrateAll(db);
 const platform = openPlatform(db);
 if (!(await db.one('SELECT 1 FROM businesses WHERE id = ?', [clientId]))) {
   console.error(`No business "${clientId}" in the database. Run "npm run seed" to create the demo business, or set AIADS_CLIENT_ID.`);
