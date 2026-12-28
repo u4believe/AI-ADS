@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Craft</string>
+    <string name="channel_campaigns">Campaign updates</string>
+    <string name="channel_campaigns_about">When your offers, angles, hooks or ads are ready</string>
+</resources>

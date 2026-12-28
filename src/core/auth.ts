@@ -46,6 +46,17 @@ export async function requestCode(db: Db, rawIdentifier: string, send: SendCode 
 
 /** Checks a code. On success returns a session token (store it in an http-only cookie) and creates the account on first login. */
 export async function verifyCode(db: Db, rawIdentifier: string, code: string): Promise<{ token: string; userId: string; clientId: string }> {
+  const who = await checkCode(db, rawIdentifier, code);
+  const token = randomBytes(32).toString('base64url');
+  await db.run(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, now() + make_interval(days => ${SESSION_DAYS}))`, [sha(token), who.userId]);
+  return { token, ...who };
+}
+
+/**
+ * Checks a one-time code and uses it up, creating the account and its business on first login. Shared by the web
+ * sign-in (which then makes a cookie session) and the mobile API (which then issues tokens: src/core/apiauth.ts).
+ */
+export async function checkCode(db: Db, rawIdentifier: string, code: string): Promise<{ userId: string; clientId: string }> {
   const identifier = normaliseIdentifier(rawIdentifier);
   const result = await db.tx(async (q) => {
     const row = await q.one<{ id: number; code_hash: string; attempts: number }>(
@@ -68,9 +79,7 @@ export async function verifyCode(db: Db, rawIdentifier: string, code: string): P
       business = { id: `biz_${randomUUID().replace(/-/g, '').slice(0, 16)}` };
       await q.run('INSERT INTO businesses (id, user_id, name) VALUES (?,?,?)', [business.id, user.id, 'My business']);
     }
-    const token = randomBytes(32).toString('base64url');
-    await q.run(`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, now() + make_interval(days => ${SESSION_DAYS}))`, [sha(token), user.id]);
-    return { token, userId: user.id, clientId: business.id };
+    return { userId: user.id, clientId: business.id };
   });
   if (result === 'expired') throw new AuthError('That code has expired. Request a new one.');
   if (result === 'wrong') throw new AuthError('That code is not right. Check it and try again.');

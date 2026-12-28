@@ -1,4 +1,5 @@
 /** Runs pipeline jobs. Start with: npm run worker */
+import { pruneTokens } from './core/apiauth.ts';
 import { join } from 'node:path';
 import { sendPlanReminders } from './core/reminders.ts';
 import { syncAllConnections } from './core/connections.ts';
@@ -50,6 +51,7 @@ let lastReminders = 0;
 const DAY = 24 * 60 * 60_000;
 /** Once a day: pull connected Meta ad accounts, then break down new ads so the memory learns from them. */
 async function dailyLearning() {
+  await pruneTokens(db).catch((err) => console.error('aiads worker: pruning app sign-ins failed:', err));
   // Owners' connected TikTok and Google Ads accounts: yesterday's results per ad.
   const conns = await syncAllConnections(db).catch((err) => { console.error('aiads worker: connected accounts failed:', err); return null; });
   if (conns && (conns.done || conns.failed)) console.log(`aiads worker: connected accounts updated: ${conns.done}${conns.failed ? `, ${conns.failed} failed` : ''}`);

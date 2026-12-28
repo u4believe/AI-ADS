@@ -3,6 +3,7 @@
  * a worker process (npm run worker) runs them. Rows are claimed with SKIP LOCKED, so several
  * workers can run side by side without taking the same job.
  */
+import { notifyOwner, stageMessage } from '../push.ts';
 import { CapReached, ModelRefusal, type Gateway } from '../ai/gateway.ts';
 import type { Db } from '../db.ts';
 import { Refusal, type Platform } from '../gate.ts';
@@ -63,6 +64,7 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
     else if (job.stage === 'publish_display') await runDisplay(db, job.client_id, Number(job.payload?.web_campaign_id));
     else await STAGES[job.stage]({ platform, gateway, clientId: job.client_id, campaignId: job.campaign_id! });
     await db.run("UPDATE jobs SET status = 'done', updated_at = now() WHERE id = ?", [job.id]);
+    await tellOwner(db, job, true);
   } catch (err) {
     const technical = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
     // An answer, not an outage: do not retry, and tell the owner why.
@@ -76,9 +78,17 @@ export async function runNextJob(platform: Platform, gateway: Gateway): Promise<
         : err instanceof ModelRefusal ? 'We could not write this part for your business. Our team has been told and will look at it.'
         : 'Something went wrong while writing this part. Our team has been told. You can try again.';
       await db.run("UPDATE jobs SET status = 'failed', error = ?, owner_message = ?, updated_at = now() WHERE id = ?", [technical, ownerMessage, job.id]);
+      await tellOwner(db, job, false, ownerMessage);
     }
   }
   return true;
+}
+
+/** A push to the owner's phone when a campaign stage they are waiting for finishes or fails. Never throws. */
+async function tellOwner(db: Db, job: Job, ok: boolean, ownerMessage?: string) {
+  if (!job.campaign_id || !(job.stage in STAGES)) return;
+  const m = stageMessage(job.stage, job.campaign_id, ok, ownerMessage);
+  if (m) await notifyOwner(db, job.client_id, m, { kind: `stage_${job.stage}`, dedupeKey: `job:${job.id}:${ok ? 'done' : 'failed'}` });
 }
 
 /** Jobs left "running" by a worker that died are put back in the queue. */

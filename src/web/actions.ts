@@ -11,7 +11,7 @@ import { handleWebhook, startCheckout, cancelRenewal, PaystackError, renewalFor,
 import { choosePath, setCurrency, setPaymentTick, tickStep } from '../core/adaccount.ts';
 import { enqueue } from '../core/pipeline/jobs.ts';
 import type { StageName } from '../core/pipeline/stages.ts';
-import { plansEnabled, usageFor } from '../core/usage.ts';
+import { campaignStartBlock, plansEnabled, usageFor } from '../core/usage.ts';
 import { saveWork } from '../core/openweb/store.ts';
 import { asOwner, db, requireAdmin, requireOwner, SESSION_COOKIE } from './server.ts';
 
@@ -152,14 +152,8 @@ async function queue(clientId: string, campaignId: string, stage: StageName, req
 
 export async function startCampaignAction(form: FormData) {
   const s = await requireOwner();
-  const d = await db();
-  const usage = await usageFor(d, s.clientId);
-  if (!usage.active) back('/margin', 'Choose a plan first — campaigns are written once your plan is active.');
-  // The campaigns-per-month limit belongs to paid plans; while plans are off (testing) there is none.
-  const limit = !plansEnabled() ? null : await d.one<{ allowed: number; used: number }>(
-    `SELECT p.campaigns_per_period AS allowed, (SELECT COUNT(*)::int FROM campaigns c WHERE c.client_id = s.client_id AND c.created_at >= s.period_start) AS used
-     FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.client_id = ?`, [s.clientId]);
-  if (limit && limit.used >= limit.allowed) back('/margin', `Your plan includes ${limit.allowed} campaigns per month and you have used them all. Upgrade your plan to start another.`);
+  const blocked = await campaignStartBlock(await db(), s.clientId);
+  if (blocked) back('/margin', blocked);
   const out = await asOwner(s, 'start_campaign', str(form, 'goal') ? { goal: str(form, 'goal') } : {});
   if (!out.ok) back('/margin', out.message);
   const { campaign_id } = (out as { result: { campaign_id: string } }).result;

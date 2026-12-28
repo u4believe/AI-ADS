@@ -66,3 +66,16 @@ async function testingUsage(q: Q, clientId: string): Promise<Usage> {
   const used = Number(spent!.used);
   return { plan: 'testing', status: 'active', active: true, period_end: monthEnd.toISOString(), ai_cap_usd_micro: cap, ai_used_usd_micro: used, ai_left_usd_micro: Math.max(0, cap - used) };
 }
+
+/** Why this business cannot start a campaign right now, or null if it can. Shared by the web app and the mobile API. */
+export async function campaignStartBlock(q: Q, clientId: string): Promise<string | null> {
+  const usage = await usageFor(q, clientId);
+  if (!usage.active) return 'Choose a plan first — campaigns are written once your plan is active.';
+  // The campaigns-per-month limit belongs to paid plans; while plans are off (testing) there is none.
+  if (!plansEnabled()) return null;
+  const limit = await q.one<{ allowed: number; used: number }>(
+    `SELECT p.campaigns_per_period AS allowed, (SELECT COUNT(*)::int FROM campaigns c WHERE c.client_id = s.client_id AND c.created_at >= s.period_start) AS used
+     FROM subscriptions s JOIN plans p ON p.code = s.plan_code WHERE s.client_id = ?`, [clientId]);
+  if (limit && limit.used >= limit.allowed) return `Your plan includes ${limit.allowed} campaigns per month and you have used them all. Upgrade your plan to start another.`;
+  return null;
+}
