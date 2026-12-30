@@ -29,7 +29,8 @@
     "mobile-api": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/mobile/main.ts",
     "api:spec": "node --disable-warning=ExperimentalWarning src/services/mobile/contract.ts",
     "connections": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/connections/main.ts",
-    "media:move-files": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/media/move-files.ts"
+    "media:move-files": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/media/move-files.ts",
+    "learning:move-files": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/core/library/move-files.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.9.0",

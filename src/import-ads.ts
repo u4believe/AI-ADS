@@ -10,7 +10,7 @@
  *
  * Safe to run again at any time: a file already imported is skipped, and newer exports update the days they cover.
  */
-import { migrateAll } from './core/services.ts';
+import { learning, migrateAll } from './core/services.ts';
 import { readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { benchmarks, campaignSummaries } from './core/adresults/benchmarks.ts';
@@ -25,8 +25,9 @@ const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 
 const positional = rest.find((a, i) => !a.startsWith('--') && !rest[i - 1]?.startsWith('--'));
 const ngn = (n: number) => `₦${Math.round(n).toLocaleString('en-NG')}`;
 
-const db = openDb();
-await migrateAll(db);
+const core = openDb();
+await migrateAll(core);
+const db = learning(); // everything here is in the learning store
 
 function printSummary(s: ImportSummary) {
   if (s.kind === 'key') return console.log(`✔ key sheet  ${s.account} · ${s.fileName}: ${s.rowsSaved} campaigns mapped`);
@@ -100,4 +101,5 @@ try {
   process.exitCode = 1;
 } finally {
   await db.close();
+  await core.close();
 }

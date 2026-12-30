@@ -11,7 +11,7 @@
  * + GOOGLE_CLOUD_PROJECT). The breakdown uses the worker's AI settings (OPENROUTER_API_KEY / ANTHROPIC_API_KEY, or AIADS_FAKE_AI=1).
  * Nigerian ads are saved by hand in the back office (Back office → Ad library): no official source has them.
  */
-import { migrateAll } from './core/services.ts';
+import { learning, migrateAll } from './core/services.ts';
 import { join } from 'node:path';
 import { createGateway, routingProblems } from './core/ai/gateway.ts';
 import { providersFromEnv } from './core/ai/providers.ts';
@@ -24,8 +24,9 @@ process.chdir(join(import.meta.dirname, '..'));
 const [command, ...rest] = process.argv.slice(2);
 const flag = (name: string) => (rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined);
 const list = (name: string, fallback: string[] = []) => flag(name)?.split(',').map((s) => s.trim()).filter(Boolean) ?? fallback;
-const db = openDb();
-await migrateAll(db);
+const core = openDb();
+await migrateAll(core);
+const db = learning(); // the ads; the AI log stays in core
 
 const printReport = (r: { source: string; saved: number; updated: number; note?: string }) =>
   console.log(`✔ ${r.source}: ${r.saved} new ads, ${r.updated} updated${r.note ? ` · ${r.note}` : ''}`);
@@ -59,7 +60,7 @@ try {
       const providers = providersFromEnv({ fake });
       const problems = routingProblems(providers);
       if (problems.length) throw new LibraryError(`The AI routing is not set up:\n  ${problems.join('\n  ')}`);
-      const r = await analyzePending(db, createGateway(db, providers), Number(flag('--limit') ?? 20));
+      const r = await analyzePending(db, createGateway(core, providers), Number(flag('--limit') ?? 20));
       console.log(`✔ ${r.done} ads broken down${fake ? ' (stand-in model)' : ''}`);
       for (const f of r.failed) console.log(`✖ ${f.id}: ${f.error}`);
       break;
@@ -83,4 +84,5 @@ try {
   process.exitCode = 1;
 } finally {
   await db.close();
+  await core.close();
 }

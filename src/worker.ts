@@ -1,5 +1,6 @@
 /** Runs pipeline jobs. Start with: npm run worker */
-import { migrateAll } from './core/services.ts';
+import { learning, migrateAll } from './core/services.ts';
+import { learningStore } from './core/library/store.ts';
 import { pruneTokens } from './core/apiauth.ts';
 import { join } from 'node:path';
 import { coreHandlers } from './core/handlers.ts';
@@ -65,6 +66,7 @@ if (mediaIsLocal()) {
   await ensureBucket().then((on) => console.log(`aiads worker: media files ${on ? 'go to object storage' : 'stay in the database (set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY to use Supabase Storage)'}`))
     .catch((err) => console.error(`aiads worker: object storage: ${err.message}`));
 }
+await learningStore.ensureBucket().catch((err) => console.error(`aiads worker: the learning bucket: ${err.message}`));
 const mediaWorker = mediaIsLocal() ? startMediaWorker(localMediaDb(), createGateway(localMediaDb(), providers)) : null;
 if (mediaIsLocal()) loops.push(startLoops({ service: 'media', db: localMediaDb(), bus: bus(), handlers: mediaHandlers(localMediaDb()), timed: mediaTimed(localMediaDb()) }));
 if (connectionsIsLocal()) loops.push(startLoops({ service: 'connections', db: localConnectionsDb(), bus: bus(), handlers: connectionHandlers(localConnectionsDb()), timed: connectionsTimed(localConnectionsDb()) }));
@@ -79,13 +81,13 @@ async function dailyLearning() {
   await pruneTokens(db).catch((err) => console.error('aiads worker: pruning app sign-ins failed:', err));
   // Owners' connected accounts sync in the connections service (in this process in one-process mode).
   if (process.env.META_MARKETING_TOKEN && !fake) {
-    const r = await syncAll(db, metaClient());
+    const r = await syncAll(learning(), metaClient());
     for (const d of r.done) console.log(`aiads worker: synced ${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`);
     for (const f of r.failed) console.error(`aiads worker: Meta sync failed for ${f.account}: ${f.error}`);
   }
   // The stand-in model would teach the memory fake patterns: real breakdowns only.
   if (fake) return;
-  const a = await analyzePending(db, gateway, 50);
+  const a = await analyzePending(learning(), gateway, 50);
   if (a.done || a.failed.length) console.log(`aiads worker: broke down ${a.done} library ads${a.failed.length ? `, ${a.failed.length} failed` : ''}`);
 }
 while (!stopping) {
@@ -104,4 +106,5 @@ while (!stopping) {
   if (!worked) await new Promise((r) => setTimeout(r, 1000));
 }
 await Promise.all([...loops.map((l) => l.stop()), mediaWorker?.stop()]);
+await learning().close();
 await db.close();

@@ -6,7 +6,7 @@ import { creativeWords, discoverAccounts, insightToRow, labelAccount, MetaApiErr
 import { setup } from './helpers.ts';
 
 const p = await setup();
-const db = p.db;
+const db = p.learningDb;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const PARTYBOX = 'actions:offsite_conversion.custom.1833429981172705';
 
@@ -53,6 +53,11 @@ test('results and creatives are read the way Meta keeps them', () => {
   assert.equal(row.ad_name, 'A · 1', 'the ad id keeps ads with the same name apart');
   const lead = insightToRow(day('2', 'B', 'C', '2026-11-02', 1000, [['lead', 7]], 'OUTCOME_LEADS'));
   assert.deepEqual([lead.results, lead.result_indicator, lead.leads], [7, 'actions:offsite_conversion.fb_pixel_lead', 7]);
+  // Ads Manager's own result wins over the guess from the objective, and names the goal on days with none.
+  const easter = { ...day('3', 'E', 'C', '2026-11-02', 5000, [['onsite_conversion.messaging_conversation_started_7d', 1]], 'OUTCOME_ENGAGEMENT'), results: [{ indicator: 'profile_visit_view', values: [{ value: '75' }] }] };
+  assert.deepEqual([insightToRow(easter).results, insightToRow(easter).result_indicator], [75, 'profile_visit_view']);
+  const none = { ...day('4', 'N', 'C', '2026-11-02', 5000, []), results: [{ indicator: PARTYBOX }] };
+  assert.deepEqual([insightToRow(none).results, insightToRow(none).result_indicator], [0, PARTYBOX]);
   assert.deepEqual(creativeWords({ asset_feed_spec: { bodies: [{ text: 'One' }, { text: 'Two' }], titles: [{ text: 'T' }], call_to_action_types: ['SEND_MESSAGE'] } }),
     { text: 'One\n\nTwo', headline: 'T', cta: 'Send message', format: 'dynamic' });
 });
@@ -85,11 +90,16 @@ test('a connected account syncs: results per ad, creatives with pictures, and re
   assert.ok((await db.one("SELECT stopped_on FROM library_ads WHERE external_id = '9002'"))!.stopped_on, 'paused ad: stopped on its last day with spend');
 
   // Once broken down, the memory judges by real results: profit for the video, ₦9,000 for nothing for the picture.
-  const { analyzeLibraryAd } = await import('../src/core/library/analyze.ts');
+  const { analyzeLibraryAd, analyzePending } = await import('../src/core/library/analyze.ts');
+  const { setAccountPermission } = await import('../src/core/library/permission.ts');
   const { createGateway } = await import('../src/core/ai/gateway.ts');
   const { fakeProvider } = await import('./helpers.ts');
-  const g = createGateway(db, [fakeProvider()]);
-  for (const a of await db.all("SELECT id FROM library_ads WHERE source = 'meta_account' ORDER BY external_id")) await analyzeLibraryAd(db, g, a.id);
+  const g = createGateway(p.db, [fakeProvider()]);
+  const ids = (await db.all<{ id: string }>("SELECT id FROM library_ads WHERE source = 'meta_account' ORDER BY external_id")).map((a) => a.id);
+  await assert.rejects(analyzeLibraryAd(db, g, ids[0]!), /Nobody has said yet/, 'a connected account\'s ads wait for permission');
+  assert.deepEqual(await analyzePending(db, g), { done: 0, failed: [] });
+  assert.equal(await setAccountPermission(db, 'act_111', { permission: 'patterns', note: 'Agreed on WhatsApp', by: 'admin' }), 2);
+  for (const id of ids) await analyzeLibraryAd(db, g, id);
   const outcomes = await db.all("SELECT external_id, outcome FROM library_ads WHERE source = 'meta_account' ORDER BY external_id");
   assert.deepEqual(outcomes.map((o) => [o.external_id, o.outcome]), [['9001', 'winner'], ['9002', 'loser']]);
 

@@ -12,9 +12,11 @@
 import { deflateSync } from 'node:zlib';
 import type { InputImage } from './gateway.ts';
 
-export const imageModel = () => process.env.AIADS_IMAGE_MODEL ?? 'openai/gpt-image-2.5-sunburst';
-export const videoModel = () => process.env.AIADS_VIDEO_MODEL ?? 'meta/muse-video-2';
+export const imageModel = () => process.env.AIADS_IMAGE_MODEL?.trim() || 'openai/gpt-image-2.5-sunburst';
+export const videoModel = () => process.env.AIADS_VIDEO_MODEL?.trim() || 'meta/muse-video-2';
 const OR = 'https://openrouter.ai/api/v1';
+/** Only providers that do not collect or train on what we send: requests can hold owners' logos and photos. */
+const PRIVACY = { data_collection: 'deny' } as const;
 
 export class MediaError extends Error {}
 
@@ -31,7 +33,7 @@ const dataUrl = (im: InputImage) => `data:${im.mime};base64,${im.base64}`;
 async function call(fetchImpl: typeof fetch, path: string, body: unknown): Promise<any> {
   const res = await fetchImpl(`${OR}${path}`, {
     method: 'POST', headers: { authorization: `Bearer ${key()}`, 'content-type': 'application/json' },
-    body: JSON.stringify(body), signal: AbortSignal.timeout(180_000),
+    body: JSON.stringify({ ...(body as object), provider: PRIVACY }), signal: AbortSignal.timeout(180_000),
   });
   const json = (await res.json().catch(() => ({}))) as any;
   if (!res.ok) throw new MediaError(`OpenRouter ${path.slice(1)}: ${json.error?.message ?? `HTTP ${res.status}`}`);

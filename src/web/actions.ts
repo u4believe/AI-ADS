@@ -13,7 +13,7 @@ import { enqueue } from '../core/pipeline/jobs.ts';
 import type { StageName } from '../core/pipeline/stages.ts';
 import { campaignStartBlock, plansEnabled, usageFor } from '../core/usage.ts';
 import { saveWork } from '../core/openweb/store.ts';
-import { asOwner, db, requireAdmin, requireOwner, SESSION_COOKIE } from './server.ts';
+import { asOwner, db, learningDb, requireAdmin, requireOwner, SESSION_COOKIE } from './server.ts';
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const back = (path: string, error: string): never => redirect(`${path}${path.includes('?') ? '&' : '?'}error=${encodeURIComponent(error)}`);
@@ -301,7 +301,7 @@ export async function adminImportDriveAction(form: FormData) {
   if (!folder) back(AD_RESULTS, 'Paste the Drive folder link.');
   let summary = '';
   try {
-    const r = await importDriveFolder(await db(), folder, { importedBy: s.email ?? s.userId });
+    const r = await importDriveFolder(await learningDb(), folder, { importedBy: s.email ?? s.userId });
     const fresh = r.imported.filter((i) => !i.alreadyImported);
     summary = `${fresh.length} new file${fresh.length === 1 ? '' : 's'} imported, ${r.imported.length - fresh.length} already up to date${r.skipped.length ? `, ${r.skipped.length} skipped` : ''}`;
   } catch (err) {
@@ -321,7 +321,7 @@ export async function adminMapCampaignAction(form: FormData) {
   const businessType = str(form, 'business_type');
   if (!BUSINESS_TYPE_VALUES.has(businessType)) back(AD_RESULTS, 'Choose a type of business.');
   const money = (k: string) => (str(form, k) ? Math.round(Number(str(form, k).replace(/[^\d.]/g, ''))) || null : null);
-  await setCampaignMapping(await db(), {
+  await setCampaignMapping(await learningDb(), {
     account: str(form, 'account'), campaignName: str(form, 'campaign'), businessType,
     clientCode: str(form, 'client_code').toUpperCase() || null, priceNgn: money('price_ngn'), costNgn: money('cost_ngn'),
   });
@@ -336,7 +336,7 @@ export async function adminNameConversionAction(form: FormData) {
   const kind = str(form, 'kind');
   if (!['purchase', 'lead', 'message', 'checkout', 'booking', 'other'].includes(kind)) back(AD_RESULTS, 'Choose what the conversion counts.');
   if (!str(form, 'label')) back(AD_RESULTS, 'Give the conversion a name, e.g. "Partybox order".');
-  await nameConversion(await db(), { account: str(form, 'account'), indicator: str(form, 'indicator'), kind, label: str(form, 'label') });
+  await nameConversion(await learningDb(), { account: str(form, 'account'), indicator: str(form, 'indicator'), kind, label: str(form, 'label') });
   revalidatePath(AD_RESULTS);
   redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`${str(form, 'label')} saved`)}#conversions`);
 }
@@ -352,9 +352,9 @@ export async function adminLibraryAnalyzeAction(form: FormData) {
   const { CapReached } = await import('../core/ai/gateway.ts');
   const { analyzeLibraryAd } = await import('../core/library/analyze.ts');
   const { LibraryError } = await import('../core/library/ads.ts');
-  const d = await db();
+  const d = await learningDb();
   try {
-    await analyzeLibraryAd(d, await gatewayFromEnv(d), str(form, 'id'));
+    await analyzeLibraryAd(d, await gatewayFromEnv(await db()), str(form, 'id'));
   } catch (err) {
     if (err instanceof AiNotSetUp || err instanceof CapReached || err instanceof LibraryError) back(`${LIBRARY}?view=${str(form, 'view') || 'nigerian'}`, err.message);
     throw err;
@@ -367,9 +367,40 @@ export async function adminLibraryAnalyzeAction(form: FormData) {
 export async function adminLibraryRunningAction(form: FormData) {
   await requireAdmin();
   const { markStillRunning } = await import('../core/library/ads.ts');
-  await markStillRunning(await db(), str(form, 'id'), str(form, 'running') === 'yes');
+  await markStillRunning(await learningDb(), str(form, 'id'), str(form, 'running') === 'yes');
   revalidatePath(LIBRARY);
   redirect(`${LIBRARY}?view=${str(form, 'view') || 'nigerian'}#${str(form, 'id')}`);
+}
+
+/** The permission typed into a back-office form, or a message saying what is missing. */
+async function permissionFrom(form: FormData, back: (m: string) => never) {
+  const s = await requireAdmin();
+  const { PERMISSIONS } = await import('../core/library/permission.ts');
+  const permission = PERMISSIONS.find((x) => x === str(form, 'permission')) ?? back('Choose what Craft may do.');
+  const note = str(form, 'note').slice(0, 500) || null;
+  if ((permission === 'patterns' || permission === 'training') && !note) back('Say who agreed and how, e.g. "Client agreed on WhatsApp, 30 Dec".');
+  return { permission, note, by: s.email ?? s.userId };
+}
+
+/** Records whether Craft may learn from one ad. */
+export async function adminAdPermissionAction(form: FormData) {
+  await requireAdmin();
+  const view = `${LIBRARY}?view=${str(form, 'view') || 'nigerian'}`;
+  const r = await permissionFrom(form, (m) => back(view, m));
+  const { setAdPermission, PERMISSION_LABEL } = await import('../core/library/permission.ts');
+  await setAdPermission(await learningDb(), str(form, 'id'), r);
+  revalidatePath(LIBRARY);
+  redirect(`${view}&ok=${encodeURIComponent(`Permission saved: ${PERMISSION_LABEL[r.permission]}`)}#${str(form, 'id')}`);
+}
+
+/** Records whether Craft may learn from a connected account's ads. */
+export async function adminAccountPermissionAction(form: FormData) {
+  await requireAdmin();
+  const r = await permissionFrom(form, (m) => back(AD_RESULTS, m));
+  const { setAccountPermission, PERMISSION_LABEL } = await import('../core/library/permission.ts');
+  const n = await setAccountPermission(await learningDb(), str(form, 'id'), r);
+  revalidatePath(AD_RESULTS);
+  redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`Permission saved for ${n} ads: ${PERMISSION_LABEL[r.permission]}`)}#meta`);
 }
 
 // ---- Connected Meta ad accounts (back office) --------------------------------
@@ -380,7 +411,7 @@ export async function adminMetaDiscoverAction() {
   const { discoverAccounts, metaClient, MetaApiError } = await import('../core/meta/marketing.ts');
   let n = 0;
   try {
-    n = (await discoverAccounts(await db(), metaClient())).length;
+    n = (await discoverAccounts(await learningDb(), metaClient())).length;
   } catch (err) {
     if (err instanceof MetaApiError) back(AD_RESULTS, err.message);
     throw err;
@@ -394,7 +425,7 @@ export async function adminMetaLabelAction(form: FormData) {
   await requireAdmin();
   const { labelAccount } = await import('../core/meta/marketing.ts');
   if (!str(form, 'label')) back(AD_RESULTS, 'Give the account a name.');
-  await labelAccount(await db(), str(form, 'id'), str(form, 'label'), str(form, 'enabled') === 'on');
+  await labelAccount(await learningDb(), str(form, 'id'), str(form, 'label'), str(form, 'enabled') === 'on');
   revalidatePath(AD_RESULTS);
   redirect(`${AD_RESULTS}?ok=${encodeURIComponent('Account saved')}#meta`);
 }
@@ -405,7 +436,7 @@ export async function adminMetaSyncAction() {
   const { metaClient, syncAll, MetaApiError } = await import('../core/meta/marketing.ts');
   let summary = '';
   try {
-    const r = await syncAll(await db(), metaClient());
+    const r = await syncAll(await learningDb(), metaClient());
     summary = [...r.done.map((d) => `${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`), ...r.failed.map((f) => `${f.account} failed: ${f.error}`)].join(' · ') || 'No accounts switched on';
   } catch (err) {
     if (err instanceof MetaApiError) back(AD_RESULTS, err.message);

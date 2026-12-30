@@ -13,7 +13,7 @@ import { queuePlanReminders } from './reminders.ts';
 import { startBillingServer } from './server.ts';
 
 export const openBillingDb = () =>
-  openDb(process.env.BILLING_DATABASE_URL ?? process.env.DATABASE_URL, serviceSchemaNames().billing, { only: true });
+  openDb(process.env.BILLING_DATABASE_URL || process.env.DATABASE_URL, serviceSchemaNames().billing, { only: true });
 
 export async function migrateBilling(db = openBillingDb()) {
   return migrate(db, { dir: join(migrationsDir(), 'billing'), schema: serviceSchemaNames().billing });

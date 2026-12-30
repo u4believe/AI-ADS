@@ -4,7 +4,8 @@
  * pattern's strength; losers lower it, and a pattern seen mostly in losers is shown to the writers as one to avoid.
  *
  * Outcome: from real results when the ad comes from a connected ad account (profit, or cost per result against
- * the benchmark for its type of business); otherwise from how long the ad ran (the best public sign there is):
+ * the benchmark for its type of business), and unproven when those results say too little. Only an ad whose results
+ * we cannot see is judged by how long it ran (the best public sign there is):
  *   winner   — ran WINNER_DAYS days or more (advertisers rarely keep paying for an ad that does not sell)
  *   loser    — stopped within LOSER_DAYS days of starting (usually switched off because it did not work)
  *   unproven — anything else, or dates unknown
@@ -12,6 +13,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import type { Q } from '../db.ts';
+import { CONVERSION_KINDS } from '../adresults/import.ts';
 import { similarity } from '../similarity.ts';
 import { daysRunning } from './ads.ts';
 
@@ -39,6 +41,8 @@ export const MIN_JUDGED_SPEND_NGN = 5000;
 export function outcomeFromPerformance(p: Performance | null | undefined): Outcome | null {
   if (!p || p.spend_ngn < MIN_JUDGED_SPEND_NGN) return null;
   if (p.profit_ngn !== null) return p.profit_ngn > 0 ? 'winner' : 'loser';
+  // Ads run for visits, likes or clicks were never asked to sell, so sales rules cannot call them failures.
+  if (p.kind !== 'custom' && !(CONVERSION_KINDS as string[]).includes(p.kind)) return null;
   if (p.results === 0) return 'loser';
   if (p.typical_cost_ngn && p.cost_per_result_ngn !== null) {
     if (p.results >= 3 && p.cost_per_result_ngn <= p.typical_cost_ngn) return 'winner';
@@ -47,10 +51,9 @@ export function outcomeFromPerformance(p: Performance | null | undefined): Outco
   return null;
 }
 
-/** Real results decide when they say enough; otherwise how long the ad ran. */
+/** Real results decide whenever we have them: too little to judge is unproven. How long it ran decides only without them. */
 export function outcomeOf(ad: { started_on: string | null; last_seen_running: string | null; stopped_on: string | null; performance?: Performance | null }): Outcome {
-  const real = outcomeFromPerformance(ad.performance);
-  if (real) return real;
+  if (ad.performance) return outcomeFromPerformance(ad.performance) ?? 'unproven';
   const days = daysRunning(ad);
   if (days === null) return 'unproven';
   if (days >= WINNER_DAYS) return 'winner';
@@ -100,10 +103,11 @@ async function recompute(q: Q, patternId: string): Promise<void> {
 
 /** Files an analysed ad's patterns into memory, with the ad's outcome as evidence. Safe to run again. */
 export async function learnFromAd(q: Q, adId: string): Promise<{ outcome: Outcome; patterns: string[] }> {
-  const ad = await q.one<{ id: string; business_type: string | null; analysis: any; started_on: string | null; last_seen_running: string | null; stopped_on: string | null; performance: Performance | null }>(
-    `SELECT id, business_type, analysis, performance, to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(last_seen_running, 'YYYY-MM-DD') AS last_seen_running,
+  const ad = await q.one<{ id: string; business_type: string | null; analysis: any; permission: string; started_on: string | null; last_seen_running: string | null; stopped_on: string | null; performance: Performance | null }>(
+    `SELECT id, business_type, analysis, permission, performance, to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(last_seen_running, 'YYYY-MM-DD') AS last_seen_running,
             to_char(stopped_on, 'YYYY-MM-DD') AS stopped_on FROM library_ads WHERE id = ?`, [adId]);
-  if (!ad?.analysis) return { outcome: 'unproven', patterns: [] };
+  // Only ads Craft has permission to learn from (see permission.ts).
+  if (!ad?.analysis || (ad.permission !== 'patterns' && ad.permission !== 'training')) return { outcome: 'unproven', patterns: [] };
   const outcome = outcomeOf(ad);
   await q.run('UPDATE library_ads SET outcome = ? WHERE id = ?', [outcome, adId]);
   const x = ad.analysis;
@@ -136,6 +140,16 @@ export async function learnFromAd(q: Q, adId: string): Promise<{ outcome: Outcom
   await q.run('DELETE FROM pattern_evidence WHERE ad_id = ? AND NOT (pattern_id = ANY(?::text[]))', [adId, `{${touched.join(',')}}`]);
   for (const id of [...touched, ...stale.map((s) => s.pattern_id)]) await recompute(q, id);
   return { outcome, patterns: touched };
+}
+
+/** Takes an ad out of the memory: its evidence goes, and so do learned patterns no other ad supports. */
+export async function forgetAd(q: Q, adId: string): Promise<void> {
+  const supported = await q.all<{ pattern_id: string }>('DELETE FROM pattern_evidence WHERE ad_id = ? RETURNING pattern_id', [adId]);
+  for (const s of supported) {
+    // Hand-made patterns (no source ad) stay; a learned one needs at least one ad behind it.
+    const gone = await q.run('DELETE FROM patterns p WHERE id = ? AND source_ad_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pattern_evidence e WHERE e.pattern_id = p.id)', [s.pattern_id]);
+    if (!gone) await recompute(q, s.pattern_id);
+  }
 }
 
 /** After an ad's dates change (still running, stopped, re-imported): its outcome and every pattern it supports are recomputed. */

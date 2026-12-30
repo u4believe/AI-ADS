@@ -1,6 +1,6 @@
 import { ImportError, importKey, importResults, isKeySheet } from '../../../../core/adresults/import.ts';
 import { readSheet } from '../../../../core/adresults/files.ts';
-import { currentSession, db } from '../../../../web/server.ts';
+import { currentSession, learningDb } from '../../../../web/server.ts';
 
 /**
  * Uploads one Ads Manager export or key sheet, from the back office. A route rather than a server action because
@@ -20,10 +20,10 @@ export async function POST(req: Request) {
     const data = Buffer.from(await file.arrayBuffer());
     const table = readSheet(file.name, data);
     if (isKeySheet(table)) {
-      const r = await importKey(await db(), { account, fileName: file.name, table });
+      const r = await importKey(await learningDb(), { account, fileName: file.name, table });
       return back({ ok: `Key sheet: ${r.rowsSaved} campaigns matched to a business type` });
     }
-    const r = await importResults(await db(), { account, fileName: file.name, data, source: 'upload', importedBy: s.email ?? s.userId });
+    const r = await importResults(await learningDb(), { account, fileName: file.name, data, source: 'upload', importedBy: s.email ?? s.userId });
     return back({ ok: r.alreadyImported ? `${file.name} was already imported` : `${file.name}: ${r.rowsSaved} days of results from ${r.campaigns} campaigns` });
   } catch (err) {
     if (err instanceof ImportError) return back({ error: err.message });

@@ -9,7 +9,7 @@ import { businessTypeFromLabel, campaignKey, ImportError, importKey, importResul
 import { as, ok, setup } from './helpers.ts';
 
 const p = await setup();
-const db = p.db;
+const db = p.learningDb;
 
 /** An export in Ads Manager's own layout: a total row first, one row per campaign per day, idle days included. */
 const HEAD = 'Reporting starts,Reporting ends,Campaign name,Objective,Amount spent (NGN),Impressions,Reach,Frequency,"CPM (cost per 1,000 impressions) (NGN)",Link clicks,CTR (all),CPC (all) (NGN),Results,Result indicator,Cost per results,Purchases,Leads,Messaging conversations started,3-second video plays,15-second ThruPlays';

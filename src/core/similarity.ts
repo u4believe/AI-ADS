@@ -1,4 +1,5 @@
 import type { Q } from './db.ts';
+import { learning } from './services.ts';
 
 /** At or above this, a hook is a near-copy and the server refuses to save it. */
 export const NEAR_COPY = 0.75;
@@ -54,7 +55,7 @@ export async function checkSimilarity(q: Q, clientId: string, text: string): Pro
   let score = 0;
   let source: SimilarityResult['closest_source'] = null;
   // Other advertisers' words: the swipe file, plus the hooks and headlines of ads saved in the ad library.
-  const swipe = await q.all(`SELECT text FROM swipe_ads
+  const swipe = await learning().all(`SELECT text FROM swipe_ads
     UNION ALL SELECT analysis->>'hook' FROM library_ads WHERE analysis->>'hook' IS NOT NULL
     UNION ALL SELECT headline FROM library_ads WHERE headline IS NOT NULL`) as { text: string }[];
   for (const row of swipe) {

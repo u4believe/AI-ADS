@@ -9,6 +9,7 @@ import { textToPdf } from '../pdf.ts';
 import { profileOf, missingRequired } from './business.ts';
 import { adPlatformsFor, marginCheck } from '../interview.ts';
 import { checkPolicy } from '../content.ts';
+import { learning } from '../services.ts';
 
 const id = (prefix: string) => `${prefix}_${randomUUID().replace(/-/g, '').slice(0, 16)}`;
 const CAMPAIGN_ID = z.string().min(1).max(64).describe('The campaign_id returned by start_campaign.');
@@ -327,7 +328,7 @@ export const campaignTools = [
       const wrongAngle = hooks.filter((h) => !approved.has(h.angle_id)).map((h) => h.angle_id);
       if (wrongAngle.length) throw new Refusal(`These angle_ids are not approved angles of this campaign: ${[...new Set(wrongAngle)].join(', ')}. Use only: ${[...approved].join(', ')}.`);
       for (const h of hooks) {
-        if (h.pattern_id && !await ctx.q.one('SELECT 1 FROM patterns WHERE id = ?', [h.pattern_id])) throw new Refusal(`Unknown pattern_id "${h.pattern_id}".`);
+        if (h.pattern_id && !await learning().one('SELECT 1 FROM patterns WHERE id = ?', [h.pattern_id])) throw new Refusal(`Unknown pattern_id "${h.pattern_id}".`);
       }
       // No copied ads: enforced here by the server, not left to the Critic's judgement.
       const copies: { i: number; text: string; sim: SimilarityResult }[] = [];

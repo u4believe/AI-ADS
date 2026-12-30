@@ -72,13 +72,13 @@ export function openDb(url: string = defaultDatabaseUrl(), schema: string | unde
 
 /**
  * Applies any migration not run yet. Safe to run on every start. Core's migrations are in /migrations; another
- * service's in /migrations/<service>, recorded in its own schema. In the SQL, {{billing}}, {{media}} and {{core}}
+ * service's in /migrations/<service>, recorded in its own schema. In the SQL, {{billing}}, {{media}}, {{learning}} and {{core}}
  * stand for those services' schema names (test runs use their own names).
  */
 export async function migrate(db: Db, o: { dir?: string; schema?: string; names?: Record<string, string> } = {}): Promise<string[]> {
   const dir = o.dir ?? migrationsDir();
   const names: Record<string, string> = o.names ?? serviceSchemaNames();
-  const fill = (sql: string) => sql.replace(/\{\{(billing|media|connections|core)\}\}/g, (_, k: string) => `"${names[k]}"`);
+  const fill = (sql: string) => sql.replace(/\{\{(billing|media|connections|learning|core)\}\}/g, (_, k: string) => `"${names[k]}"`);
   if (o.schema) await db.exec(`CREATE SCHEMA IF NOT EXISTS "${o.schema}"`);
   await db.run('CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())');
   const done = new Set((await db.all<{ name: string }>('SELECT name FROM schema_migrations')).map((r) => r.name));
@@ -109,13 +109,14 @@ export function onCoreServer(serviceUrl: string | undefined, coreUrl: string | u
   const key = (u: string | undefined) => {
     try { const x = new URL(u ?? defaultDatabaseUrl()); return `${x.hostname}:${x.port || '5432'}${x.pathname}`; } catch { return u ?? ''; }
   };
-  return key(serviceUrl ?? coreUrl) === key(coreUrl);
+  return key(serviceUrl || coreUrl) === key(coreUrl);
 }
 
 /**
  * The schema each service keeps its tables in. Core uses the connection's default (public in production, or the test
  * run's schema); billing and media use "billing" and "media", or "<test schema>_billing" and so on in a test run.
  */
-export function serviceSchemaNames(base: string | undefined = process.env.AIADS_DB_SCHEMA): Record<'core' | 'billing' | 'media' | 'connections', string> {
-  return { core: base ?? 'public', billing: base ? `${base}_billing` : 'billing', media: base ? `${base}_media` : 'media', connections: base ? `${base}_connections` : 'connections' };
+export function serviceSchemaNames(base: string | undefined = process.env.AIADS_DB_SCHEMA): Record<'core' | 'billing' | 'media' | 'connections' | 'learning', string> {
+  return { core: base ?? 'public', billing: base ? `${base}_billing` : 'billing', media: base ? `${base}_media` : 'media', connections: base ? `${base}_connections` : 'connections',
+    learning: base ? `${base}_learning` : 'learning' };
 }

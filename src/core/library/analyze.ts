@@ -10,6 +10,7 @@ import { BUSINESS_TYPES } from '../interview.ts';
 import { section } from '../pipeline/prompts.ts';
 import { LibraryError } from './ads.ts';
 import { learnFromAd } from './learn.ts';
+import { mayLearn } from './permission.ts';
 
 export const INTERNAL_CLIENT = 'craft_internal';
 export const BREAKDOWN_VERSION = 'ad_breakdown.v2'; // v2: a pattern per stage (hook, offer, angle), learned automatically
@@ -55,9 +56,10 @@ Break the ad down so a copywriter can learn from it without copying it:
 export async function analyzeLibraryAd(db: Db, gateway: Gateway, id: string): Promise<BreakdownResult> {
   const ad = await db.one<Record<string, any>>(
     `SELECT id, platform, market, advertiser, business_type, format, ad_text, headline, call_to_action, reach,
-            to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(COALESCE(stopped_on, last_seen_running), 'YYYY-MM-DD') AS seen_until, notes
+            to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(COALESCE(stopped_on, last_seen_running), 'YYYY-MM-DD') AS seen_until, notes, permission
      FROM library_ads WHERE id = ?`, [id]);
   if (!ad) throw new LibraryError('No such ad.');
+  if (!mayLearn(ad.permission)) throw new LibraryError(ad.permission === 'refused' ? 'Permission to learn from this ad was refused.' : 'Nobody has said yet whether Craft may learn from this ad. Record the permission first.');
   if (!ad.ad_text && !ad.headline) throw new LibraryError('This ad has no words saved yet. Add the ad text (or what is said in the video) first.');
   const facts = Object.fromEntries(Object.entries({
     platform: ad.platform, market: ad.market, advertiser: ad.advertiser, business_type: ad.business_type, format: ad.format,
@@ -76,10 +78,10 @@ export async function analyzeLibraryAd(db: Db, gateway: Gateway, id: string): Pr
   return out;
 }
 
-/** Breaks down every saved ad that has words and no breakdown yet, oldest first. */
+/** Breaks down every saved ad Craft may learn from that has words and no breakdown yet, oldest first. */
 export async function analyzePending(db: Db, gateway: Gateway, limit = 20): Promise<{ done: number; failed: { id: string; error: string }[] }> {
   const rows = await db.all<{ id: string }>(
-    `SELECT id FROM library_ads WHERE analysis IS NULL AND (ad_text IS NOT NULL OR headline IS NOT NULL)
+    `SELECT id FROM library_ads WHERE analysis IS NULL AND permission IN ('patterns', 'training') AND (ad_text IS NOT NULL OR headline IS NOT NULL)
      ORDER BY (market = 'NG') DESC, created_at LIMIT ?::int`, [limit]);
   const failed: { id: string; error: string }[] = [];
   let done = 0;

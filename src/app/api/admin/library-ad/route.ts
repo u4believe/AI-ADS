@@ -2,7 +2,7 @@ import { AiNotSetUp, gatewayFromEnv } from '../../../../core/ai/providers.ts';
 import { CapReached } from '../../../../core/ai/gateway.ts';
 import { LibraryError, parseAdLink, saveLibraryAd, type Platform } from '../../../../core/library/ads.ts';
 import { analyzeLibraryAd } from '../../../../core/library/analyze.ts';
-import { currentSession, db } from '../../../../web/server.ts';
+import { currentSession, db, learningDb } from '../../../../web/server.ts';
 
 /**
  * Saves a Nigerian ad from the back office: its library link, words, dates and an optional screenshot, then breaks
@@ -20,7 +20,7 @@ export async function POST(req: Request) {
     const file = f.get('screenshot');
     const screenshot = file instanceof File && file.size > 0 ? { data: Buffer.from(await file.arrayBuffer()), type: file.type } : null;
     const running = str('still_running') === 'on';
-    const d = await db();
+    const d = await learningDb();
     const { id, created } = await saveLibraryAd(d, {
       source: 'manual', platform, externalId: link.externalId, url: link.url, market: 'NG',
       advertiser: str('advertiser'), businessType: str('business_type') || null, format: str('format') || null,
@@ -31,7 +31,7 @@ export async function POST(req: Request) {
     let note = created ? 'Ad saved' : 'Ad updated';
     if (str('ad_text') || str('headline')) {
       try {
-        await analyzeLibraryAd(d, await gatewayFromEnv(d), id);
+        await analyzeLibraryAd(d, await gatewayFromEnv(await db()), id);
         note += ' and broken down';
       } catch (err) {
         if (!(err instanceof AiNotSetUp || err instanceof CapReached || err instanceof LibraryError)) throw err;

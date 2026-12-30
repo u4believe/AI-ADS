@@ -11,6 +11,8 @@ export const MIN_TEST_SPEND_NGN = 5000;
 export const MIN_CAMPAIGNS_FOR_BENCHMARK = 3;
 
 export interface CampaignSummary {
+  /** Permission to learn from this account was refused. */
+  refused: boolean;
   account: string;
   campaign: string;
   level: string;
@@ -68,6 +70,8 @@ export async function campaignSummaries(q: Q, opts: { account?: string } = {}): 
      FROM ad_results WHERE (?::text IS NULL OR account = ?) ORDER BY account, campaign_name, period_start`, [opts.account ?? null, opts.account ?? null]);
   const maps = await q.all<Mapping & { account: string }>('SELECT * FROM ad_campaign_map');
   const names = await q.all<{ account: string; indicator: string; kind: ResultKind }>('SELECT account, indicator, kind FROM ad_conversion_names');
+  // An account whose owner refused: its campaigns are still listed in the back office, but count towards nothing.
+  const refused = new Set((await q.all<{ account_label: string }>("SELECT account_label FROM meta_ad_accounts WHERE permission = 'refused'")).map((a) => a.account_label));
   const named = new Map(names.map((n) => [`${n.account}\u0000${n.indicator}`, n.kind]));
 
   // Group by account + campaign, keeping the most summarised level available.
@@ -110,7 +114,7 @@ export async function campaignSummaries(q: Q, opts: { account?: string } = {}): 
     const value = g.some((r) => r.purchase_value_minor !== null) ? sum((r) => r.purchase_value_minor) / 100 : null;
     const margin = map?.product_price_ngn && map.product_cost_ngn !== null ? map.product_price_ngn - (map.product_cost_ngn ?? 0) : null;
     out.push({
-      account, campaign, level, objective,
+      account, campaign, level, objective, refused: refused.has(account),
       businessType: map?.business_type ?? null, clientCode: map?.client_code ?? null, mapped: Boolean(map),
       kind, indicator, unnamedConversion: unnamed,
       first: days[0], last: days.at(-1)!, activeDays: days.length,
@@ -156,7 +160,7 @@ export interface Benchmark {
 export function benchmarksFrom(summaries: CampaignSummary[]): Benchmark[] {
   const groups = new Map<string, CampaignSummary[]>();
   for (const c of summaries) {
-    if (!c.businessType || !CONVERSION_KINDS.includes(c.kind) || c.unnamedConversion || c.spendNgn < MIN_TEST_SPEND_NGN) continue;
+    if (c.refused || !c.businessType || !CONVERSION_KINDS.includes(c.kind) || c.unnamedConversion || c.spendNgn < MIN_TEST_SPEND_NGN) continue;
     const k = `${c.businessType}\u0000${c.kind}`;
     groups.set(k, [...(groups.get(k) ?? []), c]);
   }

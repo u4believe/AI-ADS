@@ -9,8 +9,8 @@ import { STAGES } from '../src/core/pipeline/stages.ts';
 import { as, fakeProvider, ok, setup } from './helpers.ts';
 
 const p = await setup();
-const db = p.db;
-const gateway = createGateway(db, [fakeProvider()]);
+const db = p.learningDb;
+const gateway = createGateway(p.db, [fakeProvider()]);
 
 /** Saves and breaks down a fashion ad. The stand-in model gives every ad the same patterns, so they merge. */
 async function learnAd(n: number, dates: { started: string; seen?: string; stopped?: string }, text = 'Still tired of wigs that tangle? Pay on delivery anywhere in Lagos.') {
@@ -33,6 +33,17 @@ test('an ad’s outcome comes from how long it ran', () => {
   assert.ok(strengthFrom(3, 0, 0) > strengthFrom(1, 0, 0) && strengthFrom(0, 2, 0) < 0.3);
 });
 
+test('an ad with real results is never judged by how long it ran', () => {
+  const p = (o: object) => ({ spend_ngn: 20000, results: 0, kind: 'purchase', cost_per_result_ngn: null, typical_cost_ngn: null, profit_ngn: null, ...o });
+  const short = { started_on: '2026-09-01', last_seen_running: null, stopped_on: '2026-09-03' };
+  const long = { started_on: '2026-09-01', last_seen_running: '2026-10-15', stopped_on: null };
+  assert.equal(outcomeOf({ ...short, performance: p({ spend_ngn: 900 }) }), 'unproven', 'a cheap test stopped early says nothing');
+  assert.equal(outcomeOf({ ...long, performance: p({ spend_ngn: 80 }) }), 'unproven', 'left on without spending is not a winner');
+  assert.equal(outcomeOf({ ...short, performance: p({}) }), 'loser', 'real money, no orders');
+  assert.equal(outcomeOf({ ...short, performance: p({ kind: 'lead', results: 20, cost_per_result_ngn: 1000, typical_cost_ngn: 1500 }) }), 'winner');
+  for (const kind of ['profile_visit', 'engagement', 'click', 'other']) assert.equal(outcomeOf({ ...short, performance: p({ kind }) }), 'unproven', `${kind}: not run to sell`);
+});
+
 test('losers teach the library what to avoid; the writers are told, with what went wrong', async () => {
   await learnAd(1, { started: '2026-09-01', stopped: '2026-09-04' });
   await learnAd(2, { started: '2026-10-01', stopped: '2026-10-06' });
@@ -49,7 +60,7 @@ test('losers teach the library what to avoid; the writers are told, with what we
   // The offer writer (demo is a fashion business) gets it as a pattern not to build on.
   const fake = fakeProvider();
   const { campaign_id } = await ok(p, as('owner_ui'), 'start_campaign', { goal: 'Memory test' });
-  await STAGES.offers({ platform: p, gateway: createGateway(db, [fake]), clientId: 'demo', campaignId: campaign_id });
+  await STAGES.offers({ platform: p, gateway: createGateway(p.db, [fake]), clientId: 'demo', campaignId: campaign_id });
   const offersPrompt = fake.calls.find((c) => c.task === 'offers')!.user;
   assert.match(offersPrompt, /PATTERNS THAT DID NOT LAST[\s\S]*Risk removed at checkout/);
   assert.match(fake.calls.find((c) => c.task === 'offers')!.system, /never build on one listed as did-not-last/);
@@ -84,7 +95,7 @@ test('the Critic judges hooks against proven patterns and real removal reasons',
   assert.equal(lessons.removal_reasons[0].reason, 'Unreliable claims');
 
   const fake = fakeProvider();
-  const g = createGateway(db, [fake]);
+  const g = createGateway(p.db, [fake]);
   const { campaign_id } = await ok(p, as('owner_ui'), 'start_campaign', { goal: 'Critic memory test' });
   const ctx = { platform: p, gateway: g, clientId: 'demo', campaignId: campaign_id };
   await STAGES.offers(ctx);

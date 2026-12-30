@@ -108,7 +108,7 @@ export async function metaResults(tokens: Tokens, accountId: string, since: stri
   const { insightToRow } = await import('../../core/meta/marketing.ts');
   const insights = await graphAll<any>(fetchImpl, `${accountId}/insights`, {
     access_token: tokens.access_token, level: 'ad', time_increment: '1', time_range: JSON.stringify({ since, until }), limit: '500',
-    fields: 'ad_id,ad_name,adset_name,campaign_name,objective,spend,impressions,reach,inline_link_clicks,actions,action_values',
+    fields: 'ad_id,ad_name,adset_name,campaign_name,objective,spend,impressions,reach,inline_link_clicks,results,actions,action_values',
   });
   // Results are counted the way Ads Manager does for each campaign's objective (shared with the ads creator's connector).
   return insights.map((i) => {

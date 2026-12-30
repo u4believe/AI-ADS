@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Q } from '../db.ts';
 import { relearnOutcome } from './learn.ts';
+import { learningStore } from './store.ts';
 
 export type LibrarySource = 'manual' | 'meta_api' | 'tiktok_api' | 'google_bq' | 'meta_account';
 export type Platform = 'facebook' | 'instagram' | 'meta' | 'tiktok' | 'youtube' | 'google' | 'other';
@@ -58,6 +59,8 @@ export interface LibraryAdInput {
   raw?: Record<string, unknown>;
   addedBy?: string | null;
   screenshot?: { data: Buffer; type: string } | null;
+  /** The connected account it came from: the ad starts with that account's permission. */
+  accountId?: string | null;
 }
 
 const MAX_SCREENSHOT = 5 * 1024 * 1024;
@@ -66,37 +69,48 @@ const today = () => new Date().toISOString().slice(0, 10);
 /**
  * Saves an ad, or updates it when the same ad (same source, platform and library id) is already saved.
  * An update never blanks what a person typed: empty fields in the new input keep the old value.
+ * A new ad anyone can see in a public library may be studied for its patterns; one from a connected account may not until
+ * its permission is recorded (permission.ts).
  */
 export async function saveLibraryAd(q: Q, a: LibraryAdInput): Promise<{ id: string; created: boolean }> {
   if (a.screenshot && a.screenshot.data.length > MAX_SCREENSHOT) throw new LibraryError('The screenshot is over 5 MB. Take a smaller one, or crop it.');
   if (a.screenshot && !/^image\/(png|jpeg|webp|gif)$/.test(a.screenshot.type)) throw new LibraryError('The screenshot must be a PNG, JPEG, WebP or GIF picture.');
   const existing = a.externalId
-    ? await q.one<{ id: string }>('SELECT id FROM library_ads WHERE source = ? AND platform = ? AND external_id = ?', [a.source, a.platform, a.externalId])
-    : a.url ? await q.one<{ id: string }>('SELECT id FROM library_ads WHERE source = ? AND url = ?', [a.source, a.url]) : undefined;
+    ? await q.one<{ id: string; blob_key: string | null }>('SELECT id, blob_key FROM library_ads WHERE source = ? AND platform = ? AND external_id = ?', [a.source, a.platform, a.externalId])
+    : a.url ? await q.one<{ id: string; blob_key: string | null }>('SELECT id, blob_key FROM library_ads WHERE source = ? AND url = ?', [a.source, a.url]) : undefined;
   const v = (x: string | null | undefined) => (x && x.trim() ? x.trim() : null);
   const fields = {
     url: v(a.url), market: a.market, advertiser: v(a.advertiser), advertiser_location: v(a.advertiserLocation), business_type: v(a.businessType),
     format: v(a.format), ad_text: v(a.adText), headline: v(a.headline), call_to_action: v(a.callToAction), started_on: v(a.startedOn),
     last_seen_running: v(a.lastSeenRunning), stopped_on: v(a.stoppedOn), reach: v(a.reach), topic: v(a.topic), notes: v(a.notes),
   };
+  const pic = a.screenshot ? await learningStore.saveBytes(a.source, a.screenshot.type, a.screenshot.data) : null;
   if (existing) {
     const sets = Object.entries(fields).map(([k]) => `${k} = COALESCE(?, ${k})`);
     await q.run(
       `UPDATE library_ads SET ${sets.join(', ')}, media = CASE WHEN ?::jsonb = '[]'::jsonb THEN media ELSE ?::jsonb END,
-         raw = raw || ?::jsonb, screenshot = COALESCE(?, screenshot), screenshot_type = COALESCE(?, screenshot_type),
+         raw = raw || ?::jsonb, screenshot = CASE WHEN ? THEN ?::bytea ELSE screenshot END, blob_key = CASE WHEN ? THEN ?::text ELSE blob_key END,
+         screenshot_type = COALESCE(?, screenshot_type), account_id = COALESCE(?, account_id),
          -- a changed text needs a fresh breakdown
          analysis = CASE WHEN ?::text IS NOT NULL AND ?::text IS DISTINCT FROM ad_text THEN NULL ELSE analysis END,
          updated_at = now() WHERE id = ?`,
-      [...Object.values(fields), a.media ?? [], a.media ?? [], a.raw ?? {}, a.screenshot?.data ?? null, a.screenshot?.type ?? null, fields.ad_text, fields.ad_text, existing.id]);
+      [...Object.values(fields), a.media ?? [], a.media ?? [], a.raw ?? {}, pic !== null, pic?.data ?? null, pic !== null, pic?.blob_key ?? null, a.screenshot?.type ?? null, a.accountId ?? null, fields.ad_text, fields.ad_text, existing.id]);
+    if (pic && existing.blob_key) await learningStore.deleteBytes([existing.blob_key]); // replaced by the new picture
     // New dates can change the ad's outcome, and with it the strength of every pattern it supports.
     await relearnOutcome(q, existing.id);
     return { id: existing.id, created: false };
   }
   const id = `lib_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+  const given = a.source === 'meta_account'
+    ? await q.one<{ permission: string; note: string | null; by: string | null; at: Date | null }>('SELECT permission, permission_note AS note, permission_by AS by, permission_at AS at FROM meta_ad_accounts WHERE id = ?', [a.accountId ?? null])
+      ?? { permission: 'pending', note: null, by: null, at: null }
+    : { permission: 'patterns', note: 'Shown publicly in an ad library', by: 'default', at: new Date() };
   await q.run(
-    `INSERT INTO library_ads (id, source, platform, external_id, ${Object.keys(fields).join(', ')}, media, raw, screenshot, screenshot_type, added_by)
-     VALUES (?,?,?,?, ${Object.keys(fields).map(() => '?').join(', ')}, ?::jsonb, ?::jsonb, ?, ?, ?)`,
-    [id, a.source, a.platform, a.externalId ?? null, ...Object.values(fields), a.media ?? [], a.raw ?? {}, a.screenshot?.data ?? null, a.screenshot?.type ?? null, a.addedBy ?? null]);
+    `INSERT INTO library_ads (id, source, platform, external_id, ${Object.keys(fields).join(', ')}, media, raw, screenshot, blob_key, screenshot_type, added_by,
+       account_id, permission, permission_note, permission_by, permission_at)
+     VALUES (?,?,?,?, ${Object.keys(fields).map(() => '?').join(', ')}, ?::jsonb, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [id, a.source, a.platform, a.externalId ?? null, ...Object.values(fields), a.media ?? [], a.raw ?? {}, pic?.data ?? null, pic?.blob_key ?? null, a.screenshot?.type ?? null, a.addedBy ?? null,
+      a.accountId ?? null, given.permission, given.note, given.by, given.at]);
   return { id, created: true };
 }
 

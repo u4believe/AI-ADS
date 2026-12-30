@@ -100,6 +100,7 @@ test('a video animates a chosen picture; it is collected when the render finishe
   assert.equal(start.frame_images[0].frame_type, 'first_frame');
   assert.equal(start.duration, 30, 'clamped to what Muse Video 2 allows');
   assert.equal(start.model, 'meta/muse-video-2');
+  assert.deepEqual(start.provider, { data_collection: 'deny' }, 'owners\' pictures go only to providers that do not train on them');
   assert.equal(start.aspect_ratio, '9:16');
   assert.equal((await mdb.one<{ s: string }>('SELECT status AS s FROM creatives WHERE id = ?', [video]))!.s, 'rendering');
 

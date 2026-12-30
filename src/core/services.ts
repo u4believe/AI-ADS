@@ -3,13 +3,28 @@
  * network; without it (a developer's machine, tests, or a small deployment), billing runs inside this process against
  * its own schema. Either way core only sees the BillingApi contract and never billing's tables.
  */
-import type { Db } from './db.ts';
+import { join } from 'node:path';
+import { migrate, openDb, serviceSchemaNames, type Db } from './db.ts';
+import { migrationsDir } from './root.ts';
 import { HttpBilling, LocalBilling, type BillingApi } from '../services/billing/api.ts';
 import { migrateBilling, openBillingDb } from '../services/billing/main.ts';
 import { HttpMedia, LocalMedia, type MediaApi } from '../services/media/api.ts';
 import { migrateMedia, openMediaDb } from '../services/media/main.ts';
 import { HttpConnections, LocalConnections, type ConnectionsApi } from '../services/connections/api.ts';
 import { migrateConnections, openConnectionsDb } from '../services/connections/main.ts';
+
+let learningDbConn: Db | undefined;
+/**
+ * The learning store: ads Craft learns from, their real results, the patterns found in them, and the permission for
+ * each. Not a service: core is its only user. It has its own schema and its own connection, which sees nothing else, and
+ * can be on a database of its own (LEARNING_DATABASE_URL).
+ */
+export function learning(): Db {
+  learningDbConn ??= openDb(process.env.LEARNING_DATABASE_URL || process.env.DATABASE_URL, serviceSchemaNames().learning, { only: true });
+  return learningDbConn;
+}
+/** For tests: use this connection. */
+export function setLearning(db: Db | undefined) { learningDbConn = db; }
 
 let currentConnections: ConnectionsApi | undefined;
 let localConnectionsDbConn: Db | undefined;
@@ -71,9 +86,9 @@ export async function migrateLocalServices(): Promise<void> {
   if (connectionsIsLocal()) await migrateConnections(localConnectionsDb());
 }
 
-/** Core's migrations, then (in one-process mode) billing's. What every entry point runs on start. */
+/** Core's migrations, the learning store's, then (in one-process mode) the other services'. What every entry point runs on start. */
 export async function migrateAll(db: Db): Promise<void> {
-  const { migrate } = await import('./db.ts');
   await migrate(db);
+  await migrate(learning(), { dir: join(migrationsDir(), 'learning'), schema: serviceSchemaNames().learning });
   await migrateLocalServices();
 }

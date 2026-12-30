@@ -1,5 +1,5 @@
 /** Demo data so the pipeline can be run before any screen exists. Safe to run twice. */
-import { billing } from './services.ts';
+import { billing, learning } from './services.ts';
 import { randomUUID } from 'node:crypto';
 import { runTool, type Caller, type Platform } from './gate.ts';
 import { TOOLS } from './tools/index.ts';
@@ -27,7 +27,7 @@ export async function seed(p: Platform, id = 'demo') {
     await db.run('INSERT INTO interview_answers (client_id, question, answer) VALUES (?,?,?) ON CONFLICT DO NOTHING', [id, q, a]);
   }
 
-  if (!(await db.one('SELECT 1 FROM patterns LIMIT 1'))) {
+  if (!(await learning().one('SELECT 1 FROM patterns LIMIT 1'))) {
     const admin: Caller = { clientId: id, role: 'admin' };
     // Placeholder patterns so the pipeline can run. Replace with patterns distilled from the real swipe file.
     const patterns = [
@@ -38,7 +38,7 @@ export async function seed(p: Platform, id = 'demo') {
       { name: 'Pidgin straight-talk', business_type: 'general', stage: 'hook', language_style: 'pidgin', hook_type: 'bold_claim', strength: 0.7, summary: 'A short, confident line in Pidgin stating the one thing the product does better.', template: '[Product] wey [one concrete benefit] — no be mouth.', why_it_works: 'Pidgin reads as a trusted friend talking, and the concreteness makes the boast believable.' },
     ];
     for (const pattern of patterns) await runTool(p, TOOLS, admin, 'add_pattern', { ...pattern, request_id: randomUUID() });
-    await db.run('INSERT INTO swipe_ads (id, advertiser, text) VALUES (?,?,?) ON CONFLICT DO NOTHING',
+    await learning().run('INSERT INTO swipe_ads (id, advertiser, text) VALUES (?,?,?) ON CONFLICT DO NOTHING',
       ['swipe_demo_1', 'Example advertiser', 'This bag has carried my laptop every day for two years and still looks new']);
   }
 }

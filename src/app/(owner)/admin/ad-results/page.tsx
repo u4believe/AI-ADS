@@ -2,9 +2,10 @@ import Link from 'next/link';
 import { benchmarksFrom, campaignSummaries, MIN_CAMPAIGNS_FOR_BENCHMARK, MIN_TEST_SPEND_NGN } from '../../../../core/adresults/benchmarks.ts';
 import { KIND_LABEL } from '../../../../core/adresults/import.ts';
 import { BUSINESS_TYPES } from '../../../../core/interview.ts';
-import { adminImportDriveAction, adminMapCampaignAction, adminMetaDiscoverAction, adminMetaLabelAction, adminMetaSyncAction, adminNameConversionAction } from '../../../../web/actions.ts';
+import { PERMISSION_LABEL, PERMISSIONS, type Permission } from '../../../../core/library/permission.ts';
+import { adminAccountPermissionAction, adminImportDriveAction, adminMapCampaignAction, adminMetaDiscoverAction, adminMetaLabelAction, adminMetaSyncAction, adminNameConversionAction } from '../../../../web/actions.ts';
 import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
-import { db, naira, requireAdmin } from '../../../../web/server.ts';
+import { learningDb, naira, requireAdmin } from '../../../../web/server.ts';
 
 const typeLabel = (v: string | null) => (v ? BUSINESS_TYPES.find((t) => t.value === v)?.label.split(':')[0] ?? v : '—');
 const pct = (n: number | null, d = 1) => (n === null ? '—' : `${n.toFixed(d)}%`);
@@ -15,13 +16,13 @@ const small = `${inputClass.replace('w-full ', '')} py-1.5 text-sm`;
 export default async function AdResults({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   await requireAdmin();
   const { error, ok } = await searchParams;
-  const d = await db();
+  const d = await learningDb();
   const [summaries, imports, conversionNames, metaAccounts] = await Promise.all([
     campaignSummaries(d),
     d.all(`SELECT id, account, file_name, level, rows_saved, to_char(period_start, 'YYYY-MM-DD') AS period_start, to_char(period_end, 'YYYY-MM-DD') AS period_end,
              missing_columns, source, created_at FROM ad_imports ORDER BY id DESC LIMIT 20`),
     d.all('SELECT account, indicator, label, kind FROM ad_conversion_names ORDER BY account, label'),
-    d.all(`SELECT id, name, account_label, currency, enabled, last_error, to_char(last_synced_at, 'YYYY-MM-DD HH24:MI') AS synced, to_char(synced_until, 'YYYY-MM-DD') AS synced_until
+    d.all(`SELECT id, name, account_label, currency, enabled, last_error, permission, permission_note, permission_by, to_char(permission_at, 'YYYY-MM-DD') AS permission_at, to_char(last_synced_at, 'YYYY-MM-DD HH24:MI') AS synced, to_char(synced_until, 'YYYY-MM-DD') AS synced_until
            FROM meta_ad_accounts ORDER BY name`),
   ]);
   const tokenSet = Boolean(process.env.META_MARKETING_TOKEN);
@@ -99,6 +100,16 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
                     <input name="label" defaultValue={a.account_label} title="File results under this name, e.g. MY ACCONT, to match the Drive imports" className={`${small} w-44`} />
                     <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" name="enabled" defaultChecked={a.enabled} className="h-4 w-4 accent-pink-500" /> sync</label>
                     <Button type="submit" variant="secondary">Save</Button>
+                  </form>
+                  <form action={adminAccountPermissionAction} className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-line p-3">
+                    <input type="hidden" name="id" value={a.id} />
+                    <span className="text-sm text-white">May Craft learn from these ads?</span>
+                    <Pill tone={a.permission === 'refused' || a.permission === 'pending' ? 'warn' : 'brand'}>{PERMISSION_LABEL[a.permission as Permission]}</Pill>
+                    <select name="permission" aria-label="Permission" defaultValue={a.permission} className={`${small} w-auto`}>{PERMISSIONS.map((x) => <option key={x} value={x}>{PERMISSION_LABEL[x]}</option>)}</select>
+                    <input name="note" defaultValue={a.permission_note ?? ''} placeholder="Who agreed, and how" className={`${small} w-64`} />
+                    <Button type="submit" variant="secondary">Save permission</Button>
+                    {a.permission_at && <span className="text-xs text-muted">Recorded {a.permission_at} by {a.permission_by}</span>}
+                    <span className="w-full text-xs text-muted">Until someone agrees, the ads are stored but the AI does not study them. An ad given its own answer in the Ad library keeps it.</span>
                   </form>
                 </li>
               ))}

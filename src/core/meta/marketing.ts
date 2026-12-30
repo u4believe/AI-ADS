@@ -10,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import type { Db } from '../db.ts';
 import { benchmarksFrom, campaignSummaries } from '../adresults/benchmarks.ts';
-import { kindOf, matchMapping, saveResultRows, type Mapping, type ResultRow } from '../adresults/import.ts';
+import { kindFromObjective, kindOf, matchMapping, saveResultRows, type Mapping, type ResultRow } from '../adresults/import.ts';
 import { saveLibraryAd } from '../library/ads.ts';
 import { relearnOutcome, type Performance } from '../library/learn.ts';
 
@@ -97,7 +97,14 @@ const PURCHASE = [['omni_purchase'], ['offsite_conversion.fb_pixel_purchase'], [
 const LEAD = [['lead'], ['onsite_conversion.lead_grouped', 'offsite_conversion.fb_pixel_lead']];
 const MESSAGE = ['onsite_conversion.messaging_conversation_started_7d'];
 
-/** One day of one ad's insights as a result row, with the result counted the way Ads Manager does for its objective. */
+/** Ads Manager's own result for the row: what the ad was aiming for, named even on days it got none. Null if Meta left it out. */
+function metaResult(i: any): { indicator: string; value: number } | null {
+  const list = (Array.isArray(i.results) ? i.results : []).filter((r: any) => r?.indicator)
+    .map((r: any) => ({ indicator: String(r.indicator), value: Number(r.values?.[0]?.value ?? 0) || 0 }));
+  return list.sort((a: { value: number }, b: { value: number }) => b.value - a.value)[0] ?? null;
+}
+
+/** One day of one ad's insights as a result row: Ads Manager's own result, or one worked out from the objective without it. */
 export function insightToRow(i: any): ResultRow {
   const objective = OBJECTIVE[i.objective] ?? (i.objective ? String(i.objective) : null);
   const purchases = firstOf(i.actions, PURCHASE);
@@ -114,6 +121,8 @@ export function insightToRow(i: any): ResultRow {
     else if (custom) { results = Number(custom.value); indicator = `actions:${custom.action_type}`; }
   } else if (objective === 'Engagement' && messages) { results = messages; indicator = `actions:${MESSAGE[0]}`; }
   else if (objective === 'Traffic') { results = Number(i.inline_link_clicks ?? 0); indicator = results ? 'actions:link_click' : null; }
+  const own = metaResult(i);
+  if (own) { results = own.value; indicator = own.indicator; }
   const value = firstOf(i.action_values, PURCHASE);
   const vids = (k: string) => (i[k] ? sumActions(i[k], ['video_view']) : null);
   const adName = `${i.ad_name ?? 'Ad'} · ${i.ad_id}`; // ad names repeat; the id keeps each ad's rows apart
@@ -134,7 +143,7 @@ export function insightToRow(i: any): ResultRow {
   };
 }
 
-const INSIGHT_FIELDS = ['ad_id', 'ad_name', 'adset_name', 'campaign_name', 'objective', 'spend', 'impressions', 'reach', 'inline_link_clicks', 'actions', 'action_values',
+const INSIGHT_FIELDS = ['ad_id', 'ad_name', 'adset_name', 'campaign_name', 'objective', 'spend', 'impressions', 'reach', 'inline_link_clicks', 'results', 'actions', 'action_values',
   'video_thruplay_watched_actions', 'video_p25_watched_actions', 'video_p50_watched_actions', 'video_p75_watched_actions', 'video_p95_watched_actions', 'video_p100_watched_actions'].join(',');
 const AD_FIELDS = 'id,name,effective_status,created_time,campaign{name,objective},adset{name},creative{id,body,title,call_to_action_type,image_url,thumbnail_url,video_id,object_story_spec,asset_feed_spec}';
 const ALL_STATUSES = ['ACTIVE', 'PAUSED', 'ARCHIVED', 'CAMPAIGN_PAUSED', 'ADSET_PAUSED', 'IN_PROCESS', 'WITH_ISSUES', 'DISAPPROVED', 'PENDING_REVIEW', 'PREAPPROVED', 'PENDING_BILLING_INFO'];
@@ -213,9 +222,9 @@ export async function syncAccount(db: Db, client: MetaClient, accountId: string,
       const w = creativeWords(ad.creative);
       const p = perf.get(String(ad.id)) ?? null;
       const map = matchMapping(ad.campaign?.name ?? '', maps);
-      const existing = await db.one('SELECT id, screenshot IS NOT NULL AS has_image FROM library_ads WHERE source = ? AND platform = ? AND external_id = ?', ['meta_account', 'meta', String(ad.id)]);
+      const existing = await db.one('SELECT id, permission, screenshot IS NOT NULL OR blob_key IS NOT NULL AS has_image FROM library_ads WHERE source = ? AND platform = ? AND external_id = ?', ['meta_account', 'meta', String(ad.id)]);
       const imageUrl = ad.creative?.image_url ?? ad.creative?.thumbnail_url ?? null;
-      const image = imageUrl && !existing?.has_image ? await downloadImage(imageUrl, opts.fetchImpl ?? fetch) : null;
+      const image = imageUrl && !existing?.has_image && existing?.permission !== 'refused' ? await downloadImage(imageUrl, opts.fetchImpl ?? fetch) : null;
       const active = ad.effective_status === 'ACTIVE';
       const saved = await saveLibraryAd(db, {
         source: 'meta_account', platform: 'meta', externalId: String(ad.id),
@@ -226,7 +235,7 @@ export async function syncAccount(db: Db, client: MetaClient, accountId: string,
         lastSeenRunning: active ? today() : p?.last_day ?? null, stoppedOn: active ? null : p?.last_day ?? null,
         media: [ad.creative?.image_url, ad.creative?.thumbnail_url].filter(Boolean),
         raw: { ad_name: ad.name, campaign: ad.campaign?.name, adset: ad.adset?.name, status: ad.effective_status, creative_id: ad.creative?.id, video_id: ad.creative?.video_id ?? null },
-        screenshot: image, addedBy: 'marketing_api',
+        screenshot: image, addedBy: 'marketing_api', accountId: acct.id,
       });
       // A paused ad switched back on is running again.
       if (active) await db.run('UPDATE library_ads SET stopped_on = NULL WHERE id = ?', [saved.id]);
@@ -248,17 +257,17 @@ export async function syncAccount(db: Db, client: MetaClient, accountId: string,
 
 /** Each ad's real performance over all its days, judged against the benchmark for its type of business. */
 async function performanceByAd(db: Db, accountLabel: string): Promise<Map<string, Performance & { last_day: string }>> {
-  const rows = await db.all<{ ad_id: string; campaign_name: string; spend: number; results: number; indicator: string | null; purchases: number; last_day: string }>(
+  const rows = await db.all<{ ad_id: string; campaign_name: string; spend: number; results: number; indicator: string | null; objective: string | null; purchases: number; last_day: string }>(
     `SELECT raw->>'ad_id' AS ad_id, MIN(campaign_name) AS campaign_name, SUM(spend_minor)::float / 100 AS spend, SUM(results)::float AS results,
             MODE() WITHIN GROUP (ORDER BY result_indicator) FILTER (WHERE result_indicator IS NOT NULL) AS indicator,
-            COALESCE(SUM(purchases), 0)::float AS purchases, to_char(MAX(period_start), 'YYYY-MM-DD') AS last_day
+            MAX(objective) AS objective, COALESCE(SUM(purchases), 0)::float AS purchases, to_char(MAX(period_start), 'YYYY-MM-DD') AS last_day
      FROM ad_results WHERE account = ? AND level = 'ad' AND raw->>'ad_id' IS NOT NULL GROUP BY raw->>'ad_id'`, [accountLabel]);
   const names = new Map((await db.all<{ indicator: string; kind: string }>('SELECT indicator, kind FROM ad_conversion_names WHERE account = ?', [accountLabel])).map((n) => [n.indicator, n.kind]));
   const maps = await db.all<Mapping & { account: string }>('SELECT * FROM ad_campaign_map WHERE account = ?', [accountLabel]);
   const bench = benchmarksFrom(await campaignSummaries(db));
   const out = new Map<string, Performance & { last_day: string }>();
   for (const r of rows) {
-    let kind: string = kindOf(r.indicator);
+    let kind: string = r.indicator ? kindOf(r.indicator) : kindFromObjective(r.objective);
     if (kind === 'custom' && r.indicator) kind = names.get(r.indicator) ?? 'custom';
     const map = matchMapping(r.campaign_name, maps);
     const typical = bench.find((b) => b.businessType === map?.business_type && b.kind === kind && b.reliable)?.costPerResult?.median ?? null;

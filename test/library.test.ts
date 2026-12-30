@@ -10,7 +10,7 @@ import { checkSimilarity } from '../src/core/similarity.ts';
 import { fakeProvider, setup } from './helpers.ts';
 
 const p = await setup();
-const db = p.db;
+const db = p.learningDb;
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 test('library links are read for platform and ad id', () => {
@@ -47,16 +47,16 @@ test('the breakdown runs as Craft’s internal business, feeds the near-copy che
     adText: 'If Lagos sun don turn your face two colours, stop scrolling.\nOrder on WhatsApp.', startedOn: '2026-09-01', lastSeenRunning: '2026-10-20',
   });
   const fake = fakeProvider();
-  const out = await analyzeLibraryAd(db, createGateway(db, [fake]), id);
+  const out = await analyzeLibraryAd(db, createGateway(p.db, [fake]), id);
   assert.equal(out.hook, 'If Lagos sun don turn your face two colours, stop scrolling.');
   assert.equal(out.language_style, 'pidgin');
   assert.equal(fake.calls[0].task, 'ad_breakdown');
-  const log = await db.one("SELECT client_id, task, cost_usd_micro FROM ai_requests WHERE task = 'ad_breakdown' ORDER BY id DESC LIMIT 1");
+  const log = await p.db.one("SELECT client_id, task, cost_usd_micro FROM ai_requests WHERE task = 'ad_breakdown' ORDER BY id DESC LIMIT 1");
   assert.deepEqual([log!.client_id, log!.task], [INTERNAL_CLIENT, 'ad_breakdown']);
   assert.ok(log!.cost_usd_micro > 0, 'costed to the ledger like every other AI call');
 
   // A client's draft hook that copies the saved ad's hook is caught.
-  const sim = await checkSimilarity(db, 'demo', 'If Lagos sun don turn your face two colours, stop scrolling');
+  const sim = await checkSimilarity(p.db, 'demo', 'If Lagos sun don turn your face two colours, stop scrolling');
   assert.deepEqual([sim.verdict, sim.closest_source], ['near_copy', 'swipe_ad']);
 
   // Learned automatically: hook and angle patterns (the ad makes no offer), with the ad as evidence. It ran 49 days: a likely winner.
@@ -68,7 +68,7 @@ test('the breakdown runs as Craft’s internal business, feeds the near-copy che
   await markStillRunning(db, id, false);
   assert.ok((await db.one('SELECT stopped_on FROM library_ads WHERE id = ?', [id]))!.stopped_on);
   const noWords = await saveLibraryAd(db, { source: 'manual', platform: 'youtube', market: 'NG', url: 'https://youtu.be/xyz' });
-  await assert.rejects(analyzeLibraryAd(db, createGateway(db, [fake]), noWords.id), /no words/);
+  await assert.rejects(analyzeLibraryAd(db, createGateway(p.db, [fake]), noWords.id), /no words/);
 });
 
 test('Meta Ad Library import: pages through results and never stores the token', async () => {

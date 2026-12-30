@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
+import { learning } from '../services.ts';
 import { defineTool, Refusal, type ToolContext } from '../gate.ts';
 import { BUSINESS_TYPES } from '../interview.ts';
 import { lookupSellersJson, fetchAdsTxt } from '../openweb/adstxt.ts';
@@ -42,7 +43,7 @@ function siteOf(input: string) {
 /** What Craft's own imported results say a lead or order costs for this business's type, when reliable. */
 async function comparisonFor(ctx: Pick<ToolContext, 'q' | 'caller'>): Promise<ComparisonBenchmark | null> {
   const p = await profileOf(ctx);
-  const b = await benchmarkForBusiness(ctx.q, p.business_type as string | undefined, p.converts_where as string | undefined);
+  const b = await benchmarkForBusiness(learning(), p.business_type as string | undefined, p.converts_where as string | undefined);
   if (!b?.costPerResult) return null;
   const label = BUSINESS_TYPES.find((t) => t.value === b.businessType)?.label.split(/[:,]/)[0].toLowerCase() ?? b.businessType;
   return { per: b.kindLabel, lowNgn: Math.round(b.costPerResult.low), highNgn: Math.round(b.costPerResult.high), typicalNgn: Math.round(b.costPerResult.median), campaigns: b.campaignsWithResults, label };

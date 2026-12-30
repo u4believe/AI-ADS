@@ -6,7 +6,7 @@ import pg from 'pg';
 import { defaultDatabaseUrl, migrate, openDb, serviceSchemaNames, type Db } from '../src/core/db.ts';
 import { migrationsDir } from '../src/core/root.ts';
 import { join } from 'node:path';
-import { setBilling, setConnections, setMedia } from '../src/core/services.ts';
+import { setBilling, setConnections, setLearning, setMedia } from '../src/core/services.ts';
 import { LocalConnections } from '../src/services/connections/api.ts';
 import { connectionHandlers } from '../src/services/connections/handlers.ts';
 import { LocalMedia } from '../src/services/media/api.ts';
@@ -30,7 +30,7 @@ process.env.AIADS_PLANS ??= 'on';
  * A fresh database for one test file: core's schema and billing's beside it, migrated, with billing running in this
  * process (as on a developer's machine) and events on an in-memory bus. pump() moves the events.
  */
-export async function testDb(): Promise<{ db: Db; schema: string; billingDb: Db; billing: LocalBilling; mediaDb: Db; media: LocalMedia; connectionsDb: Db; connections: LocalConnections; bus: MemoryBus; pump: (o?: Parameters<typeof coreHandlers>[1]) => Promise<number> }> {
+export async function testDb(): Promise<{ db: Db; schema: string; billingDb: Db; billing: LocalBilling; mediaDb: Db; media: LocalMedia; connectionsDb: Db; learningDb: Db; connections: LocalConnections; bus: MemoryBus; pump: (o?: Parameters<typeof coreHandlers>[1]) => Promise<number> }> {
   const schema = `t_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
   const names = serviceSchemaNames(schema);
   const admin = new pg.Client({ connectionString: defaultDatabaseUrl() });
@@ -41,20 +41,24 @@ export async function testDb(): Promise<{ db: Db; schema: string; billingDb: Db;
   const billingDb = openDb(defaultDatabaseUrl(), names.billing, { only: true });
   const mediaDb = openDb(defaultDatabaseUrl(), names.media, { only: true });
   const connectionsDb = openDb(defaultDatabaseUrl(), names.connections, { only: true });
+  const learningDb = openDb(defaultDatabaseUrl(), names.learning, { only: true });
   // Registered before migrating, so a failed setup still closes the pools and the run exits.
   after(async () => {
     await db.close();
     await billingDb.close();
     await mediaDb.close();
     await connectionsDb.close();
+    await learningDb.close();
     const c = new pg.Client({ connectionString: defaultDatabaseUrl() });
     await c.connect();
-    for (const n of [schema, names.billing, names.media, names.connections]) await c.query(`DROP SCHEMA IF EXISTS ${n} CASCADE`);
+    for (const n of [schema, names.billing, names.media, names.connections, names.learning]) await c.query(`DROP SCHEMA IF EXISTS ${n} CASCADE`);
     await c.end();
   });
   await migrate(db, { names });
   await migrate(billingDb, { dir: join(migrationsDir(), 'billing'), schema: names.billing, names });
   await migrate(mediaDb, { dir: join(migrationsDir(), 'media'), schema: names.media, names });
+  await migrate(learningDb, { dir: join(migrationsDir(), 'learning'), schema: names.learning, names });
+  setLearning(learningDb);
   const billing = new LocalBilling(billingDb);
   setBilling(billing, billingDb);
   const media = new LocalMedia(mediaDb);
@@ -70,7 +74,7 @@ export async function testDb(): Promise<{ db: Db; schema: string; billingDb: Db;
     { service: 'media', db: mediaDb, handlers: mediaHandlers(mediaDb) },
     { service: 'connections', db: connectionsDb, handlers: connectionHandlers(connectionsDb) },
   ], bus);
-  return { db, schema, billingDb, billing, mediaDb, media, connectionsDb, connections, bus, pump };
+  return { db, schema, billingDb, billing, mediaDb, media, connectionsDb, learningDb, connections, bus, pump };
 }
 
 /** A platform with the demo business seeded and a second, competing business with no plan. */

@@ -141,7 +141,7 @@ test('repeated calls do not repeat effects', async () => {
 
 test('no copied ads: near-copies are rejected on save, without leaking the source text', async () => {
   const { campaign_id, angle_ids } = await toApprovedAngles(p);
-  const swipe = (await p.db.one('SELECT text FROM swipe_ads'))!.text as string;
+  const swipe = (await p.learningDb.one('SELECT text FROM swipe_ads'))!.text as string;
   const copied = swipe.replace('two years', '2 years').split(' ').slice(0, 11).join(' ');
   const msg = await refused(p, as('copywriter'), 'save_hooks', { campaign_id, hooks: [hook(angle_ids[0], fakeHook(1)), hook(angle_ids[0], copied)] });
   assert.match(msg, /near-copies/);

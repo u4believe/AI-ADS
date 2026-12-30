@@ -15,7 +15,7 @@ import { syncAllConnections } from './connections.ts';
 import { connectionHandlers } from './handlers.ts';
 import { startConnectionsServer } from './server.ts';
 
-export const openConnectionsDb = () => openDb(process.env.CONNECTIONS_DATABASE_URL ?? process.env.DATABASE_URL, serviceSchemaNames().connections, { only: true });
+export const openConnectionsDb = () => openDb(process.env.CONNECTIONS_DATABASE_URL || process.env.DATABASE_URL, serviceSchemaNames().connections, { only: true });
 export const migrateConnections = (db: Db) => migrate(db, { dir: join(migrationsDir(), 'connections'), schema: serviceSchemaNames().connections });
 
 /** Once a day: each connected account's results. */

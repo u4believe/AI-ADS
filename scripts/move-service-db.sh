@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Moves one service's schema (billing, media or connections) from the shared database server to a database of its
+# Moves one service's schema (billing, media, connections or learning) from the shared database server to a database of its
 # own, e.g. a new Supabase project, then compares row counts table by table.
 #
 #   SOURCE_URL=<shared database address> TARGET_URL=<the new database address> scripts/move-service-db.sh billing
@@ -10,7 +10,7 @@
 # Needs pg_dump and psql 17 or newer (or Docker: it falls back to the postgres:17 image).
 set -euo pipefail
 svc="${1:-}"
-case "$svc" in billing|media|connections) ;; *) echo "Usage: SOURCE_URL=… TARGET_URL=… $0 billing|media|connections" >&2; exit 2;; esac
+case "$svc" in billing|media|connections|learning) ;; *) echo "Usage: SOURCE_URL=… TARGET_URL=… $0 billing|media|connections|learning" >&2; exit 2;; esac
 : "${SOURCE_URL:?Set SOURCE_URL to the shared database address}"
 : "${TARGET_URL:?Set TARGET_URL to the new database address}"
 if [ "$SOURCE_URL" = "$TARGET_URL" ]; then echo "SOURCE_URL and TARGET_URL are the same database." >&2; exit 2; fi

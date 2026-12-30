@@ -14,11 +14,11 @@ import { placeholderPng } from '../src/core/ai/media.ts';
 
 // A stand-in for three new, empty databases: schemas that core never touched (core's migrations never run here).
 const base = `sep_${randomUUID().replace(/-/g, '').slice(0, 10)}`;
-const names = { core: `${base}_core_unused`, billing: `${base}_billing`, media: `${base}_media`, connections: `${base}_connections` };
+const names = { core: `${base}_core_unused`, billing: `${base}_billing`, media: `${base}_media`, connections: `${base}_connections`, learning: `${base}_learning` };
 const admin = new pg.Client({ connectionString: defaultDatabaseUrl() });
 await admin.connect();
 after(async () => { for (const n of Object.values(names)) await admin.query(`DROP SCHEMA IF EXISTS ${n} CASCADE`); await admin.end(); });
-const open = async (svc: 'billing' | 'media' | 'connections') => {
+const open = async (svc: 'billing' | 'media' | 'connections' | 'learning') => {
   const db = openDb(defaultDatabaseUrl(), names[svc], { only: true });
   after(() => db.close());
   await migrate(db, { dir: join(migrationsDir(), svc), schema: names[svc], names });

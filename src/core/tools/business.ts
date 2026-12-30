@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { defineTool, Refusal, type ToolContext } from '../gate.ts';
 import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
+import { learning } from '../services.ts';
 import { followupsText } from '../followups.ts';
 import { marginCheck, missingRequired, NUMERIC, QUESTION_KEYS, questionsFor, QUESTIONS } from '../interview.ts';
 
@@ -82,7 +83,7 @@ export const businessTools = [
       const missing = ['price_ngn', 'cost_ngn'].filter((k) => typeof p[k] !== 'number');
       if (missing.length) throw new Refusal(`Cannot check margin yet. The interview is missing: ${missing.join(', ')}. Save those answers first.`);
       const m = marginCheck(p.price_ngn as number, p.cost_ngn as number);
-      const b = await benchmarkForBusiness(ctx.q, p.business_type as string | undefined, p.converts_where as string | undefined);
+      const b = await benchmarkForBusiness(learning(), p.business_type as string | undefined, p.converts_where as string | undefined);
       if (!b?.costPerResult) return { ...m, similar_businesses_paid: null };
       return {
         ...m,

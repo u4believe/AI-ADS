@@ -4,7 +4,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { sessionFor, type Session } from '../core/auth.ts';
 import { openDb, type Db } from '../core/db.ts';
-import { migrateAll } from '../core/services.ts';
+import { learning, migrateAll } from '../core/services.ts';
 import { runTool, type Platform, type ToolOutcome } from '../core/gate.ts';
 import { openPlatform } from '../core/platform.ts';
 import { TOOLS } from '../core/tools/index.ts';
@@ -29,6 +29,8 @@ export async function platform(): Promise<Platform> {
   return g.__aiads.platform;
 }
 export const db = async (): Promise<Db> => (await platform()).db;
+/** The learning store, for the back office's Ad results and Ad library. */
+export const learningDb = async (): Promise<Db> => { await platform(); return learning(); };
 
 export async function currentSession(): Promise<Session | null> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;

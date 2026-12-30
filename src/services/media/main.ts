@@ -17,7 +17,7 @@ import { mediaHandlers } from './handlers.ts';
 import { requeueStaleMedia, runNextMediaJob } from './jobs.ts';
 import { startMediaServer } from './server.ts';
 
-export const openMediaDb = () => openDb(process.env.MEDIA_DATABASE_URL ?? process.env.DATABASE_URL, serviceSchemaNames().media, { only: true });
+export const openMediaDb = () => openDb(process.env.MEDIA_DATABASE_URL || process.env.DATABASE_URL, serviceSchemaNames().media, { only: true });
 export const migrateMedia = (db: Db) => migrate(db, { dir: join(migrationsDir(), 'media'), schema: serviceSchemaNames().media });
 
 export function mediaTimed(db: Db) {

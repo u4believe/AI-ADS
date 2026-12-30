@@ -10,6 +10,10 @@ Craft is five services built from this one repository:
 | **connections** | Owners' Meta, TikTok and Google Ads connections: sign-in, the chosen account, daily results, and the encrypted tokens | Postgres schema `connections` | `npm run connections` |
 | **mobile API** | The app's backend (`/api/v1`): signs the app in and shapes core's answers for it; owned with the mobile team | none: it keeps no data | `npm run mobile-api` |
 
+Core also keeps a **learning store**, apart from everything above: the ads Craft learns from, their real results, the
+patterns found in them, and the permission for each (Postgres schema `learning`, pictures in the private
+`craft-learning` bucket). See "What Craft learns from" below.
+
 All of them share one Postgres server (Supabase). Each service has its own schema and, in production, its own database
 login that can only reach that schema (`scripts/service-roles.sql`). No service reads another's tables: it calls the
 other service's contract, or reacts to its events.
@@ -46,6 +50,23 @@ other service's contract, or reacts to its events.
 - The Paystack webhook still arrives at core (`/api/paystack/webhook`, unchanged for Paystack) and is handed to billing
   as it arrived; billing checks Paystack's signature itself.
 
+## What Craft learns from
+
+- **Its own schema and connection** (`learning()` in `src/core/services.ts`), which cannot see any other schema. It can
+  be on a database of its own with `LEARNING_DATABASE_URL`; `scripts/move-service-db.sh learning` moves it. Owners' files
+  stay in media's bucket and are never copied here; the two buckets must have different names.
+- **Permission for each ad** (`src/core/library/permission.ts`): `pending`, `patterns`, `training` or `refused`, with who
+  agreed, how and when. Only `patterns` and `training` ads are broken down by the AI. Ads anyone can see in a public ad
+  library start at `patterns`; ads from a connected account start at the account's answer, which is `pending` until
+  someone records it (Back office, Ad results). One ad can be given its own answer in the Ad library.
+- **Withdrawing permission** removes the ad's evidence, and any learned pattern no other ad supports. A refused
+  account's results also leave the benchmarks. The stored ad and the log of past AI requests are not deleted.
+- **The AI models do not keep it.** They see a few patterns inside one request. OpenRouter requests, for text, pictures
+  and videos, are limited to providers that do not collect data (`data_collection: deny`); a provider may still hold a
+  request for a limited time under its own terms.
+- **A model of Craft's own** may be trained only on ads whose permission is `training`, never on text another AI wrote
+  without checking that AI's terms.
+
 ## Moving a service to a database of its own
 
 Each service can run on its own database (for example its own Supabase project, in the same organization):
@@ -58,7 +79,7 @@ Each service can run on its own database (for example its own Supabase project, 
   1. Back up. Create the new project. Stop that service (in one-process mode, the web app and worker).
   2. `SOURCE_URL=<shared> TARGET_URL=<new> scripts/move-service-db.sh billing` copies the schema and compares every
      table's row count (and, for billing, that the ledger balances). It refuses a target that already has the tables.
-  3. Set `BILLING_DATABASE_URL` (or `MEDIA_…`, `CONNECTIONS_…`) to the new address on Railway, and start the service.
+  3. Set `BILLING_DATABASE_URL` (or `MEDIA_…`, `CONNECTIONS_…`, `LEARNING_…`) to the new address on Railway, and start the service.
   4. Check /admin/sli. Keep the old schema on the shared server for a week, then drop it.
 - **Suggested order:** connections (security), billing (money), then media. Core stays on the original project.
 

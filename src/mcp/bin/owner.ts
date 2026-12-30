@@ -14,7 +14,7 @@
  *
  * The business is AIADS_CLIENT_ID (default: demo).
  */
-import { migrateAll } from '../../core/services.ts';
+import { learning, migrateAll } from '../../core/services.ts';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -64,7 +64,7 @@ async function call(caller: Caller, tool: string, input: Record<string, unknown>
       break;
     case 'add-swipe-ad':
       if (!args[0]) throw new Error('Give the ad text in quotes.');
-      await db.run('INSERT INTO swipe_ads (id, advertiser, text) VALUES (?,?,?)', [`swipe_${randomUUID().slice(0, 8)}`, args[1] ?? null, args[0]]);
+      await learning().run('INSERT INTO swipe_ads (id, advertiser, text) VALUES (?,?,?)', [`swipe_${randomUUID().slice(0, 8)}`, args[1] ?? null, args[0]]);
       console.log('Added to the swipe file.');
       break;
     case 'make-admin': {

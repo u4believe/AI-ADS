@@ -1,10 +1,11 @@
 import Link from 'next/link';
 import { daysRunning, LONG_RUNNING_DAYS } from '../../../../core/library/ads.ts';
 import { BUSINESS_TYPES } from '../../../../core/interview.ts';
-import { adminLibraryAnalyzeAction, adminLibraryRunningAction } from '../../../../web/actions.ts';
+import { adminAdPermissionAction, adminLibraryAnalyzeAction, adminLibraryRunningAction } from '../../../../web/actions.ts';
+import { mayLearn, PERMISSION_LABEL, PERMISSIONS, type Permission } from '../../../../core/library/permission.ts';
 import { LOSER_DAYS, WINNER_DAYS } from '../../../../core/library/learn.ts';
 import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
-import { db, requireAdmin } from '../../../../web/server.ts';
+import { learningDb, requireAdmin } from '../../../../web/server.ts';
 
 const base = `${inputClass.replace('w-full ', '')} py-2 text-sm`;
 const field = `${base} w-full`;
@@ -20,12 +21,12 @@ export default async function AdLibrary({ searchParams }: { searchParams: Promis
   await requireAdmin();
   const { error, ok, view: v } = await searchParams;
   const view: View = v === 'reference' || v === 'stats' || v === 'learned' ? v : 'nigerian';
-  const d = await db();
+  const d = await learningDb();
   const [ads, counts, stats, learned] = await Promise.all([
     view === 'stats' || view === 'learned' ? Promise.resolve([]) : d.all(
       `SELECT a.id, a.source, a.platform, a.url, a.market, a.advertiser, a.advertiser_location, a.business_type, a.format, a.ad_text, a.headline, a.call_to_action,
               to_char(a.started_on, 'YYYY-MM-DD') AS started_on, to_char(a.last_seen_running, 'YYYY-MM-DD') AS last_seen_running, to_char(a.stopped_on, 'YYYY-MM-DD') AS stopped_on,
-              a.reach, a.topic, a.notes, a.analysis, a.media, a.screenshot IS NOT NULL AS has_screenshot, a.outcome,
+              a.reach, a.topic, a.notes, a.analysis, a.media, (a.screenshot IS NOT NULL OR a.blob_key IS NOT NULL) AS has_screenshot, a.outcome, a.permission, a.permission_note,
               (SELECT COUNT(*)::int FROM pattern_evidence e WHERE e.ad_id = a.id) AS patterns
        FROM library_ads a WHERE ${view === 'nigerian' ? "a.market = 'NG'" : "a.market <> 'NG'"}
        ORDER BY a.created_at DESC LIMIT 80`),
@@ -101,6 +102,7 @@ export default async function AdLibrary({ searchParams }: { searchParams: Promis
                     <Pill>{typeLabel(a.business_type)}</Pill>
                     {days !== null && <Pill tone={days >= LONG_RUNNING_DAYS ? 'brand' : 'neutral'}>{a.stopped_on ? `ran ${days} days` : `running ${days}+ days`}</Pill>}
                     {a.stopped_on && <Pill tone="warn">stopped</Pill>}
+                    {a.permission !== 'patterns' && <Pill tone={a.permission === 'training' ? 'brand' : 'warn'}>permission: {PERMISSION_LABEL[a.permission as Permission].toLowerCase()}</Pill>}
                     {a.outcome && <Pill tone={OUTCOME[a.outcome][1]}>{OUTCOME[a.outcome][0]}</Pill>}
                   </div>
                   <div className="mt-1 text-xs text-muted">
@@ -126,12 +128,20 @@ export default async function AdLibrary({ searchParams }: { searchParams: Promis
                     : <p className="text-sm text-muted">{(a.media as string[]).length ? 'No words from this source: watch the video in the library.' : 'No words saved.'}</p>}
                   {a.call_to_action && <p className="text-sm text-white"><span className="text-muted">Button: </span>{a.call_to_action}</p>}
                   {a.notes && <p className="text-xs text-muted">Notes: {a.notes}</p>}
+                  <details className="text-sm"><summary className="cursor-pointer text-muted">May Craft learn from this ad?{a.permission_note ? ` ${a.permission_note}` : ''}</summary>
+                    <form action={adminAdPermissionAction} className="mt-2 flex flex-wrap gap-2">
+                      <input type="hidden" name="id" value={a.id} /><input type="hidden" name="view" value={view} />
+                      <select name="permission" aria-label="Permission" defaultValue={a.permission} className={field}>{PERMISSIONS.map((x) => <option key={x} value={x}>{PERMISSION_LABEL[x]}</option>)}</select>
+                      <input name="note" defaultValue={a.permission_note ?? ''} placeholder="Who agreed, and how" className={field} />
+                      <Button type="submit" variant="secondary">Save permission</Button>
+                    </form>
+                  </details>
                 </div>
                 <div className="rounded-2xl border border-line bg-paper p-4">
                   {!x ? (
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-sm text-muted">{a.ad_text || a.headline ? 'Not broken down yet.' : 'Add the ad’s words to break it down.'}</p>
-                      {(a.ad_text || a.headline) && <form action={adminLibraryAnalyzeAction}><input type="hidden" name="id" value={a.id} /><input type="hidden" name="view" value={view} /><Button type="submit" variant="secondary">Break it down</Button></form>}
+                      <p className="text-sm text-muted">{!mayLearn(a.permission) ? 'Not studied: Craft has no permission to learn from this ad.' : a.ad_text || a.headline ? 'Not broken down yet.' : 'Add the ad’s words to break it down.'}</p>
+                      {mayLearn(a.permission) && (a.ad_text || a.headline) && <form action={adminLibraryAnalyzeAction}><input type="hidden" name="id" value={a.id} /><input type="hidden" name="view" value={view} /><Button type="submit" variant="secondary">Break it down</Button></form>}
                     </div>
                   ) : (
                     <div className="space-y-2 text-sm">
@@ -161,7 +171,7 @@ export default async function AdLibrary({ searchParams }: { searchParams: Promis
 
       {view === 'learned' && (
         <Card className="overflow-x-auto">
-          <p className="text-sm text-muted">Every broken-down ad adds its hook, offer and angle structures here, merged with ones already known. An ad counts as a likely winner after {WINNER_DAYS}+ days running and a likely loser if it stopped within {LOSER_DAYS} days. The writers follow the strongest patterns and are told to avoid the ones marked below.</p>
+          <p className="text-sm text-muted">Every broken-down ad adds its hook, offer and angle structures here, merged with ones already known. Ads from a connected account are judged by their real results, and stay unknown when those say too little. Other ads count as a likely winner after {WINNER_DAYS}+ days running and a likely loser if they stopped within {LOSER_DAYS} days. The writers follow the strongest patterns and are told to avoid the ones marked below.</p>
           {learned.length === 0 ? <p className="mt-4 text-sm text-muted">Nothing learned yet: save and break down some ads.</p> : (
             <table className="mt-4 w-full min-w-[900px] text-left text-sm">
               <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Pattern</th><th className="py-2 pr-3 font-medium">Business · stage</th><th className="py-2 pr-3 text-right font-medium">Winners</th><th className="py-2 pr-3 text-right font-medium">Losers</th><th className="py-2 pr-3 text-right font-medium">Unknown</th><th className="py-2 pr-3 text-right font-medium">Strength</th><th className="py-2 font-medium" /></tr></thead>
