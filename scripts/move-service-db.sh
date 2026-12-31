@@ -15,7 +15,12 @@ case "$svc" in billing|media|connections|learning) ;; *) echo "Usage: SOURCE_URL
 : "${TARGET_URL:?Set TARGET_URL to the new database address}"
 if [ "$SOURCE_URL" = "$TARGET_URL" ]; then echo "SOURCE_URL and TARGET_URL are the same database." >&2; exit 2; fi
 
-pg() { if command -v "$1" >/dev/null 2>&1; then "$@"; else local t="$1"; shift; docker run --rm -i --network host postgres:17 "$t" "$@"; fi; }
+# "uselibpqcompat" is for the app's own driver; the Postgres tools refuse an address that has it.
+clean() { printf '%s' "$1" | sed -E 's/([?&])uselibpqcompat=[^&]*&?/\1/; s/[?&]$//'; }
+SOURCE_URL=$(clean "$SOURCE_URL"); TARGET_URL=$(clean "$TARGET_URL")
+# The tools on this computer are used only when they are new enough: an older pg_dump refuses a newer server.
+new_enough() { command -v "$1" >/dev/null 2>&1 && [ "$("$1" --version | grep -oE '[0-9]+' | head -1)" -ge 17 ]; }
+pg() { if new_enough "$1"; then "$@"; else local t="$1"; shift; docker run --rm -i --network host postgres:17 "$t" "$@"; fi; }
 
 exists=$(pg psql "$TARGET_URL" -tAc "SELECT 1 FROM information_schema.schemata WHERE schema_name = '$svc'")
 if [ -n "$exists" ]; then

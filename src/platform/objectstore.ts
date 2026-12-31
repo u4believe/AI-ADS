@@ -68,7 +68,8 @@ export function objectStore(cfg: () => BucketConfig | null) {
         if (b.public) throw new Error(`The storage bucket "${c.bucket}" is public. Make it private in Supabase: its pictures must not be open to anyone with the link.`);
         return true;
       }
-      const made = await fetchImpl(`${c.url}/storage/v1/bucket`, { method: 'POST', headers: h, body: JSON.stringify({ id: c.bucket, name: c.bucket, public: false, file_size_limit: 100 * 1024 * 1024 }) });
+      // No size limit of its own: Supabase refuses a bucket whose limit is above the project's (50 MB unless raised).
+      const made = await fetchImpl(`${c.url}/storage/v1/bucket`, { method: 'POST', headers: h, body: JSON.stringify({ id: c.bucket, name: c.bucket, public: false }) });
       if (!made.ok && made.status !== 409) throw new Error(`Could not create the storage bucket: HTTP ${made.status} ${(await made.text()).slice(0, 200)}`);
       return true;
     },

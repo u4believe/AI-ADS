@@ -73,6 +73,9 @@ other service's contract, or reacts to its events.
   office, Craft AI, or `npm run craft-ai -- words`); until then the ad is not learned from. `training_examples` holds the
   cleaned words only, without the account, price, cost or profit. The original ad stays in the learning store.
 
+- **The AI study of ads is off until a number is set**: `AIADS_ADS_STUDIED_PER_DAY` (0 when empty) is how many ads the
+  worker may break down each day, because each one costs AI money. By hand: `npm run library -- analyze --limit 10`.
+
 ### Craft's own AI, learning in parallel (`src/core/craftai/`)
 
 It calls no AI provider and costs nothing to run. See it at Back office, Craft AI, or `npm run craft-ai -- status`.

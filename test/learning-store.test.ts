@@ -136,3 +136,12 @@ test('picture requests carry the no-collection rule, and a blank model setting m
     if (kept.k === undefined) delete process.env.OPENROUTER_API_KEY; else process.env.OPENROUTER_API_KEY = kept.k;
   }
 });
+
+test('a new bucket is private and leaves the size limit to the project', async () => {
+  const { objectStore } = await import('../src/platform/objectstore.ts');
+  const sent: any[] = [];
+  const store = objectStore(() => ({ url: 'https://x.test', key: 'k', bucket: 'b' }));
+  const fake = (async (_u: string, i: any) => { if (i.method === 'POST') { sent.push(JSON.parse(i.body)); return new Response('{}'); } return new Response('{}', { status: 400 }); }) as unknown as typeof fetch;
+  assert.equal(await store.ensureBucket(fake), true);
+  assert.deepEqual(sent, [{ id: 'b', name: 'b', public: false }]);
+});

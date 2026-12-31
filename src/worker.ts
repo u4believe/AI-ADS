@@ -91,7 +91,10 @@ async function dailyLearning() {
     .catch((err) => console.error('aiads worker: craft judge failed:', err));
   // The stand-in model would teach the memory fake patterns: real breakdowns only.
   if (fake) return;
-  const a = await analyzePending(learning(), gateway, 50);
+  // Each breakdown costs AI money, so none run by themselves until a daily number is set.
+  const perDay = Math.max(0, Math.floor(Number(process.env.AIADS_ADS_STUDIED_PER_DAY) || 0));
+  if (perDay === 0) return;
+  const a = await analyzePending(learning(), gateway, perDay);
   if (a.done || a.failed.length) console.log(`aiads worker: broke down ${a.done} library ads${a.failed.length ? `, ${a.failed.length} failed` : ''}`);
 }
 while (!stopping) {
