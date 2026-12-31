@@ -99,6 +99,8 @@ test('a connected account syncs: results per ad, creatives with pictures, and re
   await assert.rejects(analyzeLibraryAd(db, g, ids[0]!), /Nobody has said yet/, 'a connected account\'s ads wait for permission');
   assert.deepEqual(await analyzePending(db, g), { done: 0, failed: [] });
   assert.equal(await setAccountPermission(db, 'act_111', { permission: 'patterns', note: 'Agreed on WhatsApp', by: 'admin' }), 2);
+  const { markChecked, uncheckedWordings } = await import('../src/core/library/client-details.ts');
+  await markChecked(db, (await uncheckedWordings(db)).map((w) => w.key), 'admin');
   for (const id of ids) await analyzeLibraryAd(db, g, id);
   const outcomes = await db.all("SELECT external_id, outcome FROM library_ads WHERE source = 'meta_account' ORDER BY external_id");
   assert.deepEqual(outcomes.map((o) => [o.external_id, o.outcome]), [['9001', 'winner'], ['9002', 'loser']]);

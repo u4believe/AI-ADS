@@ -67,6 +67,28 @@ other service's contract, or reacts to its events.
 - **A model of Craft's own** may be trained only on ads whose permission is `training`, never on text another AI wrote
   without checking that AI's terms.
 
+- **Clients' details are kept out** (`src/core/library/client-details.ts`). For ads from connected accounts, the AI and
+  Craft's own models see only cleaned words: links, emails, phones and handles are removed by shape, names from the
+  `client_details` list (in the database, never in code). A person must check each new or changed wording once (Back
+  office, Craft AI, or `npm run craft-ai -- words`); until then the ad is not learned from. `training_examples` holds the
+  cleaned words only, without the account, price, cost or profit. The original ad stays in the learning store.
+
+### Craft's own AI, learning in parallel (`src/core/craftai/`)
+
+It calls no AI provider and costs nothing to run. See it at Back office, Craft AI, or `npm run craft-ai -- status`.
+- **Training record.** Ads: the view `training_examples` holds only ads cleared for training, and says whose words they
+  are (`meta_ad_accounts.text_origin`, set with `npm run craft-ai -- written-by`); a writing model may use only `human`
+  ones. Owners: `campaign_choices` (core) keeps what was offered, chosen and edited, and which model wrote it. It is
+  deleted with the account, and `may_train` stays false until owners can consent.
+- **Expert answers** (`expert.ts`). The ads creator's answers are exported from his private page and brought in with
+  `npm run craft-ai -- import-answers <file> --told <questions.json>`. `USED_FOR` says which campaign step sees each one;
+  anything not listed is for the team only. Permission answers are printed, never applied.
+- **The judge** (`judge.ts`), silent. Daily, in the worker: it guesses on ads it has not learned from, checks earlier
+  guesses, then learns again if the evidence changed. It starts at 30 judged ads cleared for training (8 of each kind).
+  One wording in five is a test it never learns from. It is measured against a plain guess (always the commoner result),
+  and on owners' campaigns its opinion is stored beside the Critic's score (`judge_shadow`). Nothing acts on it.
+  Withdrawing training permission deletes every version that learned from the ad.
+
 ## Moving a service to a database of its own
 
 Each service can run on its own database (for example its own Supabase project, in the same organization):

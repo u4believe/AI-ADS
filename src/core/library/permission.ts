@@ -5,6 +5,7 @@
  * the pattern memory. An ad from a connected account follows the account's answer unless it was given its own.
  */
 import type { Db } from '../db.ts';
+import { forgetInJudge } from '../craftai/judge.ts';
 import { forgetAd, learnFromAd } from './learn.ts';
 
 export const PERMISSIONS = ['pending', 'patterns', 'training', 'refused'] as const;
@@ -16,8 +17,9 @@ export const mayLearn = (p: string): boolean => p === 'patterns' || p === 'train
 
 export interface PermissionRecord { permission: Permission; note: string | null; by: string }
 
-/** Allowed ads that were already broken down count again; the others are taken out of the memory. */
+/** Allowed ads that were already broken down count again; the others are taken out of the memory, and of Craft's own judge. */
 async function apply(db: Db, adIds: string[], permission: Permission) {
+  if (permission !== 'training') await forgetInJudge(db, adIds);
   for (const id of adIds) await db.tx(async (q) => { await (mayLearn(permission) ? learnFromAd(q, id) : forgetAd(q, id)); });
 }
 

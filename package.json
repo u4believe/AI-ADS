@@ -23,6 +23,7 @@
     "typecheck": "tsc --noEmit",
     "import-ads": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/import-ads.ts",
     "library": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/library.ts",
+    "craft-ai": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/craft-ai.ts",
     "meta": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/meta.ts",
     "billing": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/billing/main.ts",
     "media": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/services/media/main.ts",

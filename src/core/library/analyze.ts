@@ -1,7 +1,8 @@
 /**
  * The AI breakdown of a library ad: what its hook, offer and angle are, how it is built, and the reusable
  * structure behind it (a pattern, in general terms, never the advertiser's wording). Runs through the gateway
- * as Craft's internal business, so it is logged, costed and capped like every other AI call.
+ * as Craft's internal business, so it is logged, costed and capped like every other AI call. For an ad from a connected
+ * account the AI is given only the cleaned words, never the client's details (client-details.ts).
  */
 import { z } from 'zod';
 import type { Db } from '../db.ts';
@@ -9,6 +10,7 @@ import type { Gateway } from '../ai/gateway.ts';
 import { BUSINESS_TYPES } from '../interview.ts';
 import { section } from '../pipeline/prompts.ts';
 import { LibraryError } from './ads.ts';
+import { cleanAds } from './client-details.ts';
 import { learnFromAd } from './learn.ts';
 import { mayLearn } from './permission.ts';
 
@@ -54,13 +56,17 @@ Break the ad down so a copywriter can learn from it without copying it:
 
 /** Breaks down one saved ad and stores the result. Needs the ad's words (typed, or from the library). */
 export async function analyzeLibraryAd(db: Db, gateway: Gateway, id: string): Promise<BreakdownResult> {
+  await cleanAds(db, id);
   const ad = await db.one<Record<string, any>>(
     `SELECT id, platform, market, advertiser, business_type, format, ad_text, headline, call_to_action, reach,
-            to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(COALESCE(stopped_on, last_seen_running), 'YYYY-MM-DD') AS seen_until, notes, permission
+            to_char(started_on, 'YYYY-MM-DD') AS started_on, to_char(COALESCE(stopped_on, last_seen_running), 'YYYY-MM-DD') AS seen_until, notes, permission, source, clean_text, clean_headline, words_checked
      FROM library_ads WHERE id = ?`, [id]);
   if (!ad) throw new LibraryError('No such ad.');
   if (!mayLearn(ad.permission)) throw new LibraryError(ad.permission === 'refused' ? 'Permission to learn from this ad was refused.' : 'Nobody has said yet whether Craft may learn from this ad. Record the permission first.');
   if (!ad.ad_text && !ad.headline) throw new LibraryError('This ad has no words saved yet. Add the ad text (or what is said in the video) first.');
+  const connected = ad.source === 'meta_account';
+  if (connected && !ad.words_checked) throw new LibraryError('Nobody has checked this ad for client details yet. Do that in Back office → Craft AI first.');
+  if (connected) Object.assign(ad, { ad_text: ad.clean_text, headline: ad.clean_headline, advertiser: null, notes: null });
   const facts = Object.fromEntries(Object.entries({
     platform: ad.platform, market: ad.market, advertiser: ad.advertiser, business_type: ad.business_type, format: ad.format,
     running: ad.started_on ? `from ${ad.started_on}${ad.seen_until ? ` to at least ${ad.seen_until}` : ''}` : null, reach: ad.reach, notes: ad.notes,
@@ -80,8 +86,10 @@ export async function analyzeLibraryAd(db: Db, gateway: Gateway, id: string): Pr
 
 /** Breaks down every saved ad Craft may learn from that has words and no breakdown yet, oldest first. */
 export async function analyzePending(db: Db, gateway: Gateway, limit = 20): Promise<{ done: number; failed: { id: string; error: string }[] }> {
+  await cleanAds(db);
   const rows = await db.all<{ id: string }>(
     `SELECT id FROM library_ads WHERE analysis IS NULL AND permission IN ('patterns', 'training') AND (ad_text IS NOT NULL OR headline IS NOT NULL)
+       AND (source <> 'meta_account' OR words_checked)
      ORDER BY (market = 'NG') DESC, created_at LIMIT ?::int`, [limit]);
   const failed: { id: string; error: string }[] = [];
   let done = 0;

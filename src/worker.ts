@@ -21,6 +21,7 @@ import { createGateway, describeRouting, routingProblems } from './core/ai/gatew
 import { providersFromEnv } from './core/ai/providers.ts';
 import { migrate, openDb } from './core/db.ts';
 import { requeueStale, runNextJob } from './core/pipeline/jobs.ts';
+import { runJudge } from './core/craftai/judge.ts';
 import { analyzePending } from './core/library/analyze.ts';
 import { metaClient, syncAll } from './core/meta/marketing.ts';
 import { openPlatform } from './core/platform.ts';
@@ -85,6 +86,9 @@ async function dailyLearning() {
     for (const d of r.done) console.log(`aiads worker: synced ${d.account}: ${d.resultRows} result rows, ${d.newAds} new ads`);
     for (const f of r.failed) console.error(`aiads worker: Meta sync failed for ${f.account}: ${f.error}`);
   }
+  // Craft's own judge, in silent mode: it guesses, checks its earlier guesses, and learns. It runs here and calls no AI provider.
+  await runJudge(learning()).then((j) => console.log(`aiads worker: craft judge: ${j.note} ${j.newGuesses} new guesses, ${j.settled} checked.`))
+    .catch((err) => console.error('aiads worker: craft judge failed:', err));
   // The stand-in model would teach the memory fake patterns: real breakdowns only.
   if (fake) return;
   const a = await analyzePending(learning(), gateway, 50);

@@ -13,6 +13,9 @@ import { Refusal, runTool, type Platform, type Role } from '../gate.ts';
 import { TOOLS } from '../tools/index.ts';
 import { AngleInput, BEST_HOOKS, OfferInput, PLATFORMS, TikTokExtras, YouTubeExtras } from '../tools/campaign.ts';
 import { adPlatformsFor } from '../interview.ts';
+import { expertAdvice, type AdviceStep } from '../craftai/expert.ts';
+import { shadowCampaign } from '../craftai/judge.ts';
+import { learning } from '../services.ts';
 import * as P from './prompts.ts';
 
 /** A failure the owner should see in plain words; not retried. */
@@ -96,6 +99,12 @@ async function generateAndSave<S extends z.ZodType>(
 const avoidSection = (avoid: { name: string; summary: string; why_it_fails: string | null }[]) =>
   avoid.length ? [P.section('PATTERNS THAT DID NOT LAST (seen mostly in ads stopped within a week) — do not build on these', avoid.map((a) => ({ name: a.name, summary: a.summary, what_went_wrong: a.why_it_fails })))] : [];
 
+/** What experienced ad creators told us about this step. Read here, not through a tool, so no agent or owner can list the answers. */
+const adviceSection = async (step: AdviceStep) => {
+  const advice = await expertAdvice(learning(), step);
+  return advice.length ? [P.section(P.EXPERT_TITLE, advice)] : [];
+};
+
 /** Scope guard (build step 4): runs before the first expensive call of a campaign. */
 export const ScopeVerdict = z.object({ in_scope: z.boolean(), reason: z.string().max(400) });
 
@@ -120,7 +129,7 @@ export async function runOffers(ctx: StageContext): Promise<void> {
   const { patterns, avoid } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'offer' });
   await generateAndSave(ctx, {
     task: 'offers', promptVersion: P.VERSIONS.offers, system: P.strategistSystem(),
-    user: [P.OFFERS_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('GOAL', c.goal ?? 'More sales'), P.section('PATTERNS', patterns), ...avoidSection(avoid)].join('\n\n'),
+    user: [P.OFFERS_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('GOAL', c.goal ?? 'More sales'), P.section('PATTERNS', patterns), ...avoidSection(avoid), ...await adviceSection('offer')].join('\n\n'),
     schema: z.object({ offers: z.array(OfferInput).length(3) }),
   }, (out) => tool(ctx, 'strategist', 'save_offers', { campaign_id: ctx.campaignId, offers: out.offers }));
 }
@@ -134,7 +143,7 @@ export async function runAngles(ctx: StageContext): Promise<void> {
   const { patterns, avoid } = await tool(ctx, 'strategist', 'search_patterns', { business_type: profile.business_type, stage: 'angle' });
   await generateAndSave(ctx, {
     task: 'angles', promptVersion: P.VERSIONS.angles, system: P.strategistSystem(),
-    user: [P.ANGLES_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('PATTERNS', patterns), ...avoidSection(avoid)].join('\n\n'),
+    user: [P.ANGLES_TASK, P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('PATTERNS', patterns), ...avoidSection(avoid), ...await adviceSection('angle')].join('\n\n'),
     schema: z.object({ angles: z.array(AngleInput).length(5) }),
   }, (out) => tool(ctx, 'strategist', 'save_angles', { campaign_id: ctx.campaignId, angles: out.angles }));
 }
@@ -166,13 +175,14 @@ export async function runHooks(ctx: StageContext): Promise<void> {
   const { patterns, avoid } = await tool(ctx, 'copywriter', 'search_patterns', { business_type: profile.business_type, stage: 'hook', limit: 10 });
   const { removal_reasons: removals } = await tool(ctx, 'copywriter', 'get_policy_lessons', { limit: 10 });
   const lessons = [...avoidSection(avoid), ...(removals.length ? [P.section('WHY REAL ADS GET REMOVED (stay clear of these)', removals)] : [])];
+  const advice = await adviceSection('hook');
   const schema = (n: number) => z.object({ hooks: z.array(HookOut).length(n) });
 
   // 1. First draft of 30, unless a previous attempt already saved them.
   if (!c.hooks.length) {
     await generateAndSave(ctx, {
       task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
-      user: [P.HOOKS_TASK(HOOKS_TO_WRITE), ...brief, P.section('PATTERNS', patterns), ...lessons].join('\n\n'), schema: schema(HOOKS_TO_WRITE),
+      user: [P.HOOKS_TASK(HOOKS_TO_WRITE), ...brief, P.section('PATTERNS', patterns), ...lessons, ...advice].join('\n\n'), schema: schema(HOOKS_TO_WRITE),
     }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
   }
 
@@ -212,7 +222,7 @@ export async function runHooks(ctx: StageContext): Promise<void> {
       task: 'hooks', promptVersion: P.VERSIONS.hooks, system: P.copywriterSystem(),
       user: [P.REPLACEMENT_TASK(n), ...brief,
         P.section('DISCARDED', discarded.map((h: any) => ({ text: h.text, angle_id: h.angle_id, critic_reason: h.critic_reason }))),
-        P.section('KEPT', live.map((h: any) => h.text)), P.section('PATTERNS', patterns), ...lessons].join('\n\n'),
+        P.section('KEPT', live.map((h: any) => h.text)), P.section('PATTERNS', patterns), ...lessons, ...advice].join('\n\n'),
       schema: schema(n),
     }, (out) => tool(ctx, 'copywriter', 'save_hooks', { campaign_id: ctx.campaignId, hooks: hooksFor(out) }));
     await score(false);
@@ -257,7 +267,7 @@ export async function runCopy(ctx: StageContext): Promise<void> {
     await generateAndSave(ctx, {
       task: 'copy', promptVersion: P.VERSIONS.copy, system: P.copywriterSystem(),
       user: [P.COPY_TASK, P.section('PLATFORMS TO WRITE FOR', platforms), P.section('INTERVIEW', profile), P.section('APPROVED OFFER', offer), P.section('APPROVED ANGLES', angles),
-        P.section('STARRED HOOKS', starred.map((h: any) => ({ hook_id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style })))].join('\n\n'),
+        P.section('STARRED HOOKS', starred.map((h: any) => ({ hook_id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style }))), ...await adviceSection('copy')].join('\n\n'),
       schema: z.object({ ads: z.array(AdOut).length(starred.length * platforms.length) }),
       maxTokens: 64000,
     }, (out) => tool(ctx, 'copywriter', 'save_copy_and_briefs', {
@@ -267,6 +277,9 @@ export async function runCopy(ctx: StageContext): Promise<void> {
         ...(a.platform === 'tiktok' && tiktok ? { tiktok } : {}), ...(a.platform === 'youtube' && youtube ? { youtube } : {}) })),
     }));
     c = await tool(ctx, 'copywriter', 'get_campaign', { campaign_id: ctx.campaignId });
+    // Craft's own judge writes down its opinion, silently. Nothing here may slow or stop a campaign.
+    await shadowCampaign(ctx.platform.db, learning(), ctx.campaignId, profile.business_type, c.copy_and_briefs.ads)
+      .catch((err) => console.error('craft judge: could not record its opinion:', err instanceof Error ? err.message : err));
   }
 
   if (!c.tracking_plan) {
@@ -275,7 +288,7 @@ export async function runCopy(ctx: StageContext): Promise<void> {
       task: 'tracking_plan', promptVersion: P.VERSIONS.tracking_plan, system: P.trackingSystem(),
       user: [P.TRACKING_TASK, P.section('INTERVIEW', profile), P.section('MARGIN CHECK', margin), P.section('APPROVED OFFER', offer),
         P.section('PLATFORMS', platforms),
-        P.section('ADS', c.copy_and_briefs.ads.map((a: any) => ({ hook_id: a.hook_id, platform: a.platform, call_to_action: a.call_to_action })))].join('\n\n'),
+        P.section('ADS', c.copy_and_briefs.ads.map((a: any) => ({ hook_id: a.hook_id, platform: a.platform, call_to_action: a.call_to_action }))), ...await adviceSection('tracking')].join('\n\n'),
       schema: TrackingOut,
     }, ({ link_tags, other_platforms, ...plan }) => tool(ctx, 'copywriter', 'save_tracking_plan', {
       campaign_id: ctx.campaignId,

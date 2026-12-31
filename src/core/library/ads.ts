@@ -93,8 +93,10 @@ export async function saveLibraryAd(q: Q, a: LibraryAdInput): Promise<{ id: stri
          screenshot_type = COALESCE(?, screenshot_type), account_id = COALESCE(?, account_id),
          -- a changed text needs a fresh breakdown
          analysis = CASE WHEN ?::text IS NOT NULL AND ?::text IS DISTINCT FROM ad_text THEN NULL ELSE analysis END,
+         -- and a fresh check for clients' details (client-details.ts)
+         words_checked = words_checked AND COALESCE(?::text, ad_text) IS NOT DISTINCT FROM ad_text AND COALESCE(?::text, headline) IS NOT DISTINCT FROM headline,
          updated_at = now() WHERE id = ?`,
-      [...Object.values(fields), a.media ?? [], a.media ?? [], a.raw ?? {}, pic !== null, pic?.data ?? null, pic !== null, pic?.blob_key ?? null, a.screenshot?.type ?? null, a.accountId ?? null, fields.ad_text, fields.ad_text, existing.id]);
+      [...Object.values(fields), a.media ?? [], a.media ?? [], a.raw ?? {}, pic !== null, pic?.data ?? null, pic !== null, pic?.blob_key ?? null, a.screenshot?.type ?? null, a.accountId ?? null, fields.ad_text, fields.ad_text, fields.ad_text, fields.headline, existing.id]);
     if (pic && existing.blob_key) await learningStore.deleteBytes([existing.blob_key]); // replaced by the new picture
     // New dates can change the ad's outcome, and with it the strength of every pattern it supports.
     await relearnOutcome(q, existing.id);

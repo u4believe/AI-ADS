@@ -1,3 +1,4 @@
+import { recordChoice } from '../craftai/choices.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -266,6 +267,7 @@ export const campaignTools = [
         await ctx.q.run('UPDATE offers SET body = ?::jsonb WHERE id = ? AND client_id = ?', [JSON.stringify({ ...edited, edited_by_owner: true }), offer_id, ctx.caller.clientId]);
       }
       await ctx.q.run('UPDATE offers SET approved = (id = ?) WHERE campaign_id = ? AND client_id = ?', [offer_id, campaign_id, ctx.caller.clientId]);
+      await recordChoice(ctx.q, { campaignId: campaign_id, clientId: ctx.caller.clientId, stage: 'offer', options: c.offers.map(({ approved: _a, ...o }) => o), chosenIds: [offer_id], ownerEdit: edits });
       return { approved_offer_id: offer_id, stage: 'angles', next_step: STAGE_NEXT.angles };
     },
   }),
@@ -300,6 +302,7 @@ export const campaignTools = [
       for (const a of c.angles) {
         await ctx.q.run('UPDATE angles SET approved = ? WHERE id = ? AND campaign_id = ? AND client_id = ?', [angle_ids.includes(a.id), a.id, campaign_id, ctx.caller.clientId]);
       }
+      await recordChoice(ctx.q, { campaignId: campaign_id, clientId: ctx.caller.clientId, stage: 'angle', options: c.angles.map(({ approved: _a, ...a }) => a), chosenIds: angle_ids });
       return { approved_angle_ids: angle_ids, stage: 'hooks', next_step: STAGE_NEXT.hooks };
     },
   }),
@@ -413,6 +416,8 @@ export const campaignTools = [
       if (c.copy_and_briefs && !selected) throw new Refusal('Ad text has already been written for the starred hooks, so a star cannot be removed now.');
       await ctx.q.run('UPDATE hooks SET selected = ? WHERE id = ? AND campaign_id = ? AND client_id = ?', [selected, hook_id, campaign_id, ctx.caller.clientId]);
       const after = await load(ctx, campaign_id);
+      const shown = after.hooks.filter((h) => !h.discarded);
+      await recordChoice(ctx.q, { campaignId: campaign_id, clientId: ctx.caller.clientId, stage: 'hook', options: shown.map((h) => ({ id: h.id, text: h.text, angle_id: h.angle_id, language_style: h.language_style, hook_type: h.hook_type, platform: h.platform, critic_score: h.critic_score })), chosenIds: shown.filter((h) => h.selected).map((h) => h.id) });
       return { hook_id, selected, stage: after.stage, next_step: after.next_step };
     },
   }),

@@ -403,6 +403,20 @@ export async function adminAccountPermissionAction(form: FormData) {
   redirect(`${AD_RESULTS}?ok=${encodeURIComponent(`Permission saved for ${n} ads: ${PERMISSION_LABEL[r.permission]}`)}#meta`);
 }
 
+/** Client names to remove from ads, and wordings a person has checked. */
+export async function adminClientDetailsAction(form: FormData) {
+  const s = await requireAdmin();
+  const { addClientDetails, markChecked, removeClientDetail } = await import('../core/library/client-details.ts');
+  const d = await learningDb();
+  const by = s.email ?? s.userId;
+  if (str(form, 'remove')) await removeClientDetail(d, str(form, 'remove'));
+  const names = str(form, 'names').split(/[,\n]/).filter((n) => n.trim());
+  if (names.length) await addClientDetails(d, names, by);
+  if (str(form, 'checked')) await markChecked(d, [str(form, 'checked')], by);
+  revalidatePath('/admin/craft-ai');
+  redirect('/admin/craft-ai#client-details');
+}
+
 // ---- Connected Meta ad accounts (back office) --------------------------------
 
 /** Finds the ad accounts the Marketing API token can read. */

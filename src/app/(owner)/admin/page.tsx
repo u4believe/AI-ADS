@@ -72,6 +72,11 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
+        <div><h2 className="font-semibold text-white">Craft AI</h2><p className="text-sm text-muted">What the ads creator taught us, the training record, and how Craft’s own judge is doing in silent mode.</p></div>
+        <Link href="/admin/craft-ai" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open Craft AI</Link>
+      </Card>
+
+      <Card className="flex flex-wrap items-center justify-between gap-3">
         <div><h2 className="font-semibold text-white">Website bookings</h2><p className="text-sm text-muted">Direct bookings with websites: mark the money received, pay the website stage by stage against measured delivery, or refund.</p></div>
         <Link href="/admin/bookings" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open bookings</Link>
       </Card>

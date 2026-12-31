@@ -8,6 +8,7 @@ import { createGateway } from '../src/core/ai/gateway.ts';
 import { generateImage, imageModel, placeholderPng } from '../src/core/ai/media.ts';
 import { defaultDatabaseUrl, migrate, openDb, serviceSchemaNames } from '../src/core/db.ts';
 import { saveLibraryAd } from '../src/core/library/ads.ts';
+import { markChecked, uncheckedWordings } from '../src/core/library/client-details.ts';
 import { analyzeLibraryAd, analyzePending } from '../src/core/library/analyze.ts';
 import { movePicturesToStorage } from '../src/core/library/move-files.ts';
 import { setAccountPermission, setAdPermission } from '../src/core/library/permission.ts';
@@ -39,6 +40,7 @@ test('ads are learned from only with permission; withdrawing it takes them out o
   assert.deepEqual(await analyzePending(db, gateway), { done: 0, failed: [] });
 
   assert.equal(await setAccountPermission(db, 'act_1', { permission: 'patterns', note: 'Agreed', by }), 2);
+  await markChecked(db, (await uncheckedWordings(db)).map((w) => w.key), by);
   await analyzeLibraryAd(db, gateway, one);
   await analyzeLibraryAd(db, gateway, two);
   assert.ok(await evidence(one) > 0);
