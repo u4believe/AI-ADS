@@ -115,3 +115,6 @@ while (!stopping) {
 await Promise.all([...loops.map((l) => l.stop()), mediaWorker?.stop()]);
 await learning().close();
 await db.close();
+// The Redis connections would keep the process alive.
+await bus().close();
+process.exit(0);

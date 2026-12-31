@@ -1,9 +1,10 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "deploy": {
-    "startCommand": "npm run media",
+    "startCommand": "node --disable-warning=ExperimentalWarning src/services/media/main.ts",
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10,
-    "healthcheckPath": "/health"
+    "healthcheckPath": "/health",
+    "drainingSeconds": 120
   }
 }

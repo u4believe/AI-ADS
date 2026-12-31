@@ -112,8 +112,9 @@ ledger, AI allowances), **media** (creative studio, banners), **connections** (o
 and the **mobile API** (the app's backend). Each has its own Postgres schema and
 talks to the others through signed calls and events (Redis Streams). Locally, with `BILLING_URL`, `MEDIA_URL` and
 `REDIS_URL` unset, billing and media run inside the web app and worker, so `npm run dev` and `npm run worker` are still
-all you need. To run them apart: `npm run db:up` (Postgres and Redis), then `npm run billing` and `npm run media` with
-those settings. See [docs/architecture.md](docs/architecture.md), and [docs/teams.md](docs/teams.md) for working as a
+all you need. To run all five apart, as on Railway: `npm run db:up` (Postgres and Redis), then `npm run services`, which
+uses the Docker database and touches nothing live. For Railway see [docs/railway.md](docs/railway.md). See also
+[docs/architecture.md](docs/architecture.md), and [docs/teams.md](docs/teams.md) for working as a
 web team and a mobile team. Service levels are at /admin/sli.
 
 ## How it fits together

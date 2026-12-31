@@ -10,6 +10,7 @@ import { openDb } from '../../core/db.ts';
 import { openPlatform } from '../../core/platform.ts';
 import { httpCoreOps, localCoreOps, type CoreOps } from '../../core/ownerops.ts';
 import { captureError, discardStats, flushStats, recordRequest, requestId, setServiceName, withRequest } from '../../platform/observe.ts';
+import { stopOnSignal } from '../../platform/runner.ts';
 import { handleMobile } from './router.ts';
 
 /** Sign-in requests per address per minute: enough for a person, not for a script guessing codes. */
@@ -64,6 +65,6 @@ if (import.meta.main) {
     setInterval(() => { void flushStats(db); void flushActivity(db); }, 60_000).unref();
   }
   const port = Number(process.env.PORT ?? 4300);
-  startMobileServer(core, port);
+  stopOnSignal('mobile api', { server: startMobileServer(core, port) });
   console.log(`mobile api: listening on ${port}${process.env.CORE_URL ? `, core at ${process.env.CORE_URL}` : ' (core runs in this process)'}`);
 }

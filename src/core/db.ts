@@ -40,6 +40,15 @@ export interface Db extends Q {
   close(): Promise<void>;
 }
 
+/**
+ * The most connections one program opens to one database (AIADS_DB_POOL). With every service running on its own, the
+ * sum over all programs and copies must stay under the database's limit, so set it low there: see docs/railway.md.
+ */
+export function poolSize(raw: string | undefined = process.env.AIADS_DB_POOL): number {
+  const n = Math.floor(Number(raw));
+  return n >= 2 ? Math.min(n, 100) : 10;
+}
+
 export const defaultDatabaseUrl = () => process.env.DATABASE_URL ?? 'postgres://aiads:aiads@127.0.0.1:5433/aiads';
 
 /**
@@ -49,7 +58,7 @@ export const defaultDatabaseUrl = () => process.env.DATABASE_URL ?? 'postgres://
 export function openDb(url: string = defaultDatabaseUrl(), schema: string | undefined = process.env.AIADS_DB_SCHEMA, o: { only?: boolean; max?: number } = {}): Db {
   if (schema && !/^[a-z_][a-z0-9_]*$/.test(schema)) throw new Error('Invalid schema name');
   const searchPath = schema ? (o.only ? schema : `${schema},public`) : undefined;
-  const pool = new pg.Pool({ connectionString: url, max: o.max ?? 10, options: searchPath ? `-c search_path=${searchPath}` : undefined });
+  const pool = new pg.Pool({ connectionString: url, max: o.max ?? poolSize(), options: searchPath ? `-c search_path=${searchPath}` : undefined });
   return {
     ...wrap(pool),
     async tx(fn) {

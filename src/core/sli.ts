@@ -1,6 +1,6 @@
 /** Core's SLIs, from its own tables, plus billing's and media's through their contracts: one list for the back office. */
 import type { Db } from './db.ts';
-import { billing, media } from './services.ts';
+import { billing, connections, media } from './services.ts';
 import { commonSlis, pct, sli, type Sli } from '../platform/slo.ts';
 import { bus, MemoryBus } from '../platform/bus.ts';
 
@@ -63,5 +63,5 @@ export async function allSlis(db: Db): Promise<Sli[]> {
       return [sli({ key: `${service}.reachable`, service, name: 'Service answers', why: 'Everything this service does stops.', value: 0, unit: '%', target: 100, kind: 'min', window: 'now', sample: null })];
     }
   };
-  return [...(await coreSlis(db)), ...(await reach('billing', () => billing().slis())), ...(await reach('media', () => media().slis()))];
+  return [...(await coreSlis(db)), ...(await reach('billing', () => billing().slis())), ...(await reach('media', () => media().slis())), ...(await reach('connections', () => connections().slis()))];
 }

@@ -8,7 +8,7 @@ import { migrate, onCoreServer, openDb, serviceSchemaNames, type Db } from '../.
 import { migrationsDir } from '../../core/root.ts';
 import { bus } from '../../platform/bus.ts';
 import { setServiceName } from '../../platform/observe.ts';
-import { startLoops } from '../../platform/runner.ts';
+import { startLoops, stopOnSignal } from '../../platform/runner.ts';
 import { partitionUpkeep, RESULTS_MONTHS } from '../../platform/partitions.ts';
 import { LocalConnections } from './api.ts';
 import { syncAllConnections } from './connections.ts';
@@ -37,7 +37,8 @@ if (import.meta.main) {
   }
   await migrateConnections(db);
   const port = Number(process.env.PORT ?? 4400);
-  startConnectionsServer(new LocalConnections(db), port);
-  startLoops({ service: 'connections', db, bus: bus(), handlers: connectionHandlers(db), timed: connectionsTimed(db) });
+  const server = startConnectionsServer(new LocalConnections(db), port);
+  const loops = startLoops({ service: 'connections', db, bus: bus(), handlers: connectionHandlers(db), timed: connectionsTimed(db) });
+  stopOnSignal('connections', { server, stop: [loops], db, bus: bus() });
   console.log(`connections: listening on ${port}`);
 }

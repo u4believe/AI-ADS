@@ -12,6 +12,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "services": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/all-services.ts",
     "worker": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/worker.ts",
     "email-test": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env src/email-test.ts",
     "platform": "node --disable-warning=ExperimentalWarning src/mcp/bin/platform-stdio.ts",

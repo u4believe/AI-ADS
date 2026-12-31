@@ -169,19 +169,9 @@ stored with our database provider in <region>."
 
 ## Deploying on Railway
 
-1. Keep the web app and worker as they are (`deploy/railway.web.json`, `deploy/railway.worker.json`).
-2. Add a Redis service, and services from this repo: billing, media, connections and the mobile API
-   (`deploy/railway.<name>.json`). Each listens on Railway's `PORT`. Only the web app and the mobile API are public.
-3. Set on every service: `CRAFT_SERVICE_SECRET` (the same long random value), `REDIS_URL`, `DATABASE_URL`.
-   On the web app and worker: `BILLING_URL=http://<billing private domain>:<port>`, `MEDIA_URL=…`, `CONNECTIONS_URL=…`.
-   On the mobile API: `CORE_URL=http://<web app private domain>:<port>`. On the web app: `MOBILE_API_URL=<the mobile
-   API's public address>`, which turns off the web app's own copy of `/api/v1` so app traffic only takes one way. On connections: `AIADS_TOKEN_KEY` and the
-   platforms' app ids and secrets (and remove `AIADS_TOKEN_KEY` from the other services).
-   On media: `OPENROUTER_API_KEY`, and `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` to keep files in Storage.
-4. Start the web app or worker once on the new version: it moves billing's and media's tables into their schemas.
-   Billing and media wait until that has happened.
-5. Run `scripts/service-roles.sql` and switch billing, media and connections to their own logins
-   (`BILLING_DATABASE_URL`, `MEDIA_DATABASE_URL`, `CONNECTIONS_DATABASE_URL`).
+Every service runs as its own program: six Railway services from this repository, plus Redis. The steps, the settings
+each one needs and how to check it are in [railway.md](railway.md). `npm run services` runs the same set-up on a
+computer.
 
 Leaving `BILLING_URL`, `MEDIA_URL`, `CONNECTIONS_URL` and `REDIS_URL` unset keeps the one-process setup: the worker
 runs billing's, media's and connections' background work and events itself.

@@ -9,7 +9,8 @@ import { providersFromEnv } from '../../core/ai/providers.ts';
 import { migrate, onCoreServer, openDb, serviceSchemaNames, type Db } from '../../core/db.ts';
 import { migrationsDir } from '../../core/root.ts';
 import { bus } from '../../platform/bus.ts';
-import { startLoops } from '../../platform/runner.ts';
+import { setServiceName } from '../../platform/observe.ts';
+import { startLoops, stopOnSignal } from '../../platform/runner.ts';
 import { AI_LOG_MONTHS, partitionUpkeep } from '../../platform/partitions.ts';
 import { LocalMedia } from './api.ts';
 import { pollRenders } from './creative.ts';
@@ -42,6 +43,7 @@ export function startMediaWorker(db: Db, gateway: ReturnType<typeof createGatewa
 }
 
 if (import.meta.main) {
+  setServiceName('media');
   const db = openMediaDb();
   // On core's server, media's tables arrive from core's migration 022: wait for them. On its own database, media
   // creates them itself (migrations/media/000_tables.sql).
@@ -57,8 +59,9 @@ if (import.meta.main) {
   const { ensureBucket } = await import('./store.ts');
   console.log(await ensureBucket() ? 'media: files go to object storage' : 'media: no object storage set up (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY): files stay in the database');
   const port = Number(process.env.PORT ?? 4200);
-  startMediaServer(new LocalMedia(db), port);
-  startLoops({ service: 'media', db, bus: bus(), handlers: mediaHandlers(db), timed: mediaTimed(db) });
-  startMediaWorker(db, gateway);
+  const server = startMediaServer(new LocalMedia(db), port);
+  const loops = startLoops({ service: 'media', db, bus: bus(), handlers: mediaHandlers(db), timed: mediaTimed(db) });
+  const worker = startMediaWorker(db, gateway);
+  stopOnSignal('media', { server, stop: [loops, worker], db, bus: bus(), graceMs: 110_000 });
   console.log(`media: listening on ${port}${process.env.REDIS_URL ? ', events through Redis' : ' (no REDIS_URL: events stay in this process)'}`);
 }

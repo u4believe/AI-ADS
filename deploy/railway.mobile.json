@@ -1,9 +1,10 @@
 {
   "$schema": "https://railway.com/railway.schema.json",
   "deploy": {
-    "startCommand": "npm run mobile-api",
+    "startCommand": "node --disable-warning=ExperimentalWarning src/services/mobile/main.ts",
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10,
-    "healthcheckPath": "/health"
+    "healthcheckPath": "/health",
+    "drainingSeconds": 30
   }
 }

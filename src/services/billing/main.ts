@@ -6,7 +6,8 @@ import { migrate, onCoreServer, openDb, serviceSchemaNames } from '../../core/db
 import { migrationsDir } from '../../core/root.ts';
 import { join } from 'node:path';
 import { bus } from '../../platform/bus.ts';
-import { startLoops } from '../../platform/runner.ts';
+import { setServiceName } from '../../platform/observe.ts';
+import { startLoops, stopOnSignal } from '../../platform/runner.ts';
 import { LocalBilling } from './api.ts';
 import { billingHandlers } from './handlers.ts';
 import { queuePlanReminders } from './reminders.ts';
@@ -33,13 +34,15 @@ export function billingTimed(db: ReturnType<typeof openBillingDb>) {
 }
 
 if (import.meta.main) {
+  setServiceName('billing');
   const db = openBillingDb();
   // On core's server, billing's tables are moved there by core's migration 021: wait for it, then migrate. On a
   // database of its own, billing creates its tables itself (migrations/billing/000_tables.sql).
   if (onCoreServer(process.env.BILLING_DATABASE_URL)) await waitForTables(db);
   await migrateBilling(db);
   const port = Number(process.env.PORT ?? 4100);
-  startBillingServer(new LocalBilling(db), port);
-  startLoops({ service: 'billing', db, bus: bus(), handlers: billingHandlers(db), timed: billingTimed(db) });
+  const server = startBillingServer(new LocalBilling(db), port);
+  const loops = startLoops({ service: 'billing', db, bus: bus(), handlers: billingHandlers(db), timed: billingTimed(db) });
+  stopOnSignal('billing', { server, stop: [loops], db, bus: bus() });
   console.log(`billing: listening on ${port}${process.env.REDIS_URL ? ', events through Redis' : ' (no REDIS_URL: events stay in this process)'}`);
 }
