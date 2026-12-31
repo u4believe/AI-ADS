@@ -1,5 +1,5 @@
 /**
- * Owners' own Meta, TikTok and Google Ads accounts, connected read-only. The owner signs in on the platform's own page
+ * Owners' own Meta, TikTok and Google Ads accounts, for reading results and for creating paused ads when the owner publishes. The owner signs in on the platform's own page
  * (OAuth); Craft keeps an encrypted token, lists the ad accounts it can read, and pulls each ad's daily results.
  *
  * Meta (developers.facebook.com/docs/facebook-login/guides/advanced/manual-flow, Graph API v27.0):

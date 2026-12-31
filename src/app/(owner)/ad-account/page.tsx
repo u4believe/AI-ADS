@@ -15,7 +15,7 @@ async function FacebookConnect({ connected }: { connected: boolean }) {
         : ready
           ? <a href="/api/connections/meta/start" className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white hover:opacity-90">Connect your Meta account</a>
           : <button disabled className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white opacity-40">Connect your Meta account</button>}
-      {!connected && <span className="text-sm text-muted">{ready ? 'Sign in on Facebook (read-only): Craft fills in your ad account ID and checks the payment method for you.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>}
+      {!connected && <span className="text-sm text-muted">{ready ? 'Sign in on Facebook: Craft fills in your ad account ID and checks the payment method for you. It creates ads there only when you ask, always paused.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>}
     </div>
   );
 }

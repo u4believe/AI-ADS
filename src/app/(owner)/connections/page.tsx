@@ -6,9 +6,9 @@ import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '..
 import { requireOwner } from '../../../web/server.ts';
 
 const ABOUT: Record<ConnPlatform, string> = {
-  meta: 'Connect the Meta ad account your Facebook and Instagram ads run from. You sign in on Facebook; Craft can only read your ads and their results, and checks your ad account is ready.',
-  tiktok: 'Connect your TikTok Ads Manager account. You sign in on TikTok; Craft can only read your ads and their results.',
-  google_ads: 'Connect the Google Ads account your YouTube ads run from. You sign in on Google; Craft can only read your ads and their results.',
+  meta: 'Connect the Meta ad account your Facebook and Instagram ads run from. You sign in on Facebook. Craft reads your ads and their results, checks your ad account is ready, and can create new ads there when you ask it to publish.',
+  tiktok: 'Connect your TikTok Ads Manager account. You sign in on TikTok. Craft reads your ads and their results, and can create new ads there when you ask it to publish.',
+  google_ads: 'Connect the Google Ads account your YouTube ads run from. You sign in on Google. Craft reads your ads and their results, and can create new ads there when you ask it to publish.',
 };
 const money = (micro: number, currency: string | null) => `${currency === 'NGN' || !currency ? '₦' : `${currency} `}${Math.round(micro / 1e6).toLocaleString('en-NG')}`;
 
@@ -26,7 +26,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
 
   return (
     <Page title="Connected accounts" width="max-w-4xl"
-      lead="Connect your Meta, TikTok and Google Ads accounts so Craft can show each ad's results here, updated daily. Read-only: Craft can never change your ads or spend your money. Your results stay yours — other businesses never see them.">
+      lead="Connect your Meta, TikTok and Google Ads accounts so Craft can show each ad's results here, updated daily. Craft adds ads to your account only when you press publish, and always paused: nothing spends until you switch them on yourself. It never changes the ads you already have. Your results stay yours — other businesses never see them.">
       <ErrorFromQuery error={error} />
       {connected && <Notice tone="good">{CONN_LABEL[connected as ConnPlatform] ?? 'Account'} connected.{returnTo === 'interview' ? ' Pick the ad account below, then you will go back to your interview.' : ''}</Notice>}
       {synced && <Notice tone="good">Results updated.</Notice>}

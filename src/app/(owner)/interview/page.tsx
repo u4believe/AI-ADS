@@ -153,7 +153,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
       {connected === 'meta' && <Notice tone="good">Meta connected. Craft is reading your recent ads: answers it can suggest will appear pre-filled as you go.</Notice>}
       {offerMeta && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line p-4">
-          <p className="min-w-0 flex-1 text-sm text-zinc-300"><span className="font-medium text-white">Already advertise on Facebook or Instagram?</span> Connect your Meta account and Craft fills in what it can from your ads — you check each answer before it is saved. Read-only.</p>
+          <p className="min-w-0 flex-1 text-sm text-zinc-300"><span className="font-medium text-white">Already advertise on Facebook or Instagram?</span> Connect your Meta account and Craft fills in what it can from your ads — you check each answer before it is saved. It changes nothing in your ad account.</p>
           <a href="/api/connections/meta/start?return=interview" className="shrink-0 rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white hover:opacity-90">Connect Meta</a>
         </div>
       )}

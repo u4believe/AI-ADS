@@ -4,10 +4,13 @@
  *   EMAIL_PROVIDER=brevo   (BREVO_API_KEY)   — https://developers.brevo.com/reference/sendtransacemail
  *   EMAIL_PROVIDER=smtp    (SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD) — any SMTP server, e.g. Gmail with an
  *                          app password: fine for testing; Gmail limits sending and rewrites the sender to the account.
- * EMAIL_FROM is the sender, e.g. "Craft <hello@yourdomain.ng>"; its domain must be verified with the provider.
+ * With keys for both Resend and Brevo, EMAIL_PROVIDER goes first and the other takes over for any email it does not
+ * accept: its daily quota is used up, it is down, or it does not answer in time.
+ * EMAIL_FROM is the sender, e.g. "Craft <hello@yourdomain.ng>"; its domain must be verified with each provider used.
  * With no provider, emails are printed on the server — on a developer's machine only; production refuses.
  */
 import nodemailer from 'nodemailer';
+import { log } from '../platform/observe.ts';
 import type { Db } from './db.ts';
 
 export interface EmailMessage { to: string; subject: string; text: string; html: string }
@@ -28,6 +31,9 @@ export function parseFrom(raw: string | undefined): { name: string; email: strin
   throw new EmailError('EMAIL_FROM must be an address such as "Craft <hello@yourdomain.ng>".');
 }
 
+/** A provider that hangs must not keep an owner waiting for a sign-in code. */
+const TIMEOUT_MS = 10_000;
+
 async function failure(res: Response, provider: string): Promise<EmailError> {
   const body = await res.json().catch(() => ({})) as { message?: string; code?: string; name?: string };
   // Provider messages say what is wrong (unverified domain, bad address); they never contain the key.
@@ -40,7 +46,7 @@ export function resendProvider(apiKey: string, from: string, fetchImpl: typeof f
     name: 'resend',
     async send(m, idempotencyKey) {
       const res = await fetchImpl('https://api.resend.com/emails', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey.slice(0, 256) } : {}) },
         body: JSON.stringify({ from: `${sender.name} <${sender.email}>`, to: [m.to], subject: m.subject, html: m.html, text: m.text }),
       });
@@ -57,7 +63,7 @@ export function brevoProvider(apiKey: string, from: string, fetchImpl: typeof fe
     name: 'brevo',
     async send(m) {
       const res = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
+        method: 'POST', signal: AbortSignal.timeout(TIMEOUT_MS),
         headers: { 'api-key': apiKey, 'Content-Type': 'application/json', accept: 'application/json' },
         body: JSON.stringify({ sender: { name: sender.name, email: sender.email }, to: [{ email: m.to }], subject: m.subject, htmlContent: m.html, textContent: m.text }),
       });
@@ -67,6 +73,31 @@ export function brevoProvider(apiKey: string, from: string, fetchImpl: typeof fe
     },
   };
 }
+
+/**
+ * Tries each provider in turn until one takes the email. A provider that timed out may still have sent it, so a rare
+ * email can arrive twice; that is better than an owner who cannot sign in.
+ */
+export function withBackup(providers: EmailProvider[]): EmailProvider {
+  if (providers.length === 1) return providers[0];
+  return {
+    name: providers.map((p) => p.name).join(', then '),
+    async send(m, idempotencyKey) {
+      const reasons: string[] = [];
+      for (const p of providers) {
+        try {
+          const sent = await p.send(m, idempotencyKey);
+          if (reasons.length) log('warn', `email sent through the backup, ${p.name}`, { reason: hideAddresses(reasons.join(' | ')) });
+          return sent;
+        } catch (err) {
+          reasons.push(err instanceof EmailError ? err.message : `${p.name} did not answer: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      throw new EmailError(reasons.join(' | '));
+    },
+  };
+}
+const hideAddresses = (s: string) => s.replace(/[^\s@<>(]+@[^\s@>)]+/g, '<address>').slice(0, 500);
 
 export interface SmtpSettings { host: string; port: number; user: string; password: string }
 
@@ -112,7 +143,10 @@ export function emailFromEnv(fetchImpl: typeof fetch = fetch): EmailProvider {
     const key = choice === 'resend' ? process.env.RESEND_API_KEY : process.env.BREVO_API_KEY;
     if (!key) throw new EmailError(`EMAIL_PROVIDER is ${choice} but ${choice === 'resend' ? 'RESEND_API_KEY' : 'BREVO_API_KEY'} is not set.`);
     if (!from) throw new EmailError('Set EMAIL_FROM, e.g. "Craft <hello@yourdomain.ng>".');
-    return choice === 'resend' ? resendProvider(key, from, fetchImpl) : brevoProvider(key, from, fetchImpl);
+    const make = (name: 'resend' | 'brevo', k: string) => (name === 'resend' ? resendProvider(k, from, fetchImpl) : brevoProvider(k, from, fetchImpl));
+    const other = choice === 'resend' ? 'brevo' : 'resend';
+    const otherKey = other === 'resend' ? process.env.RESEND_API_KEY : process.env.BREVO_API_KEY;
+    return withBackup([make(choice, key), ...(otherKey ? [make(other, otherKey)] : [])]);
   }
   if (choice === 'smtp') {
     const host = process.env.SMTP_HOST?.trim();

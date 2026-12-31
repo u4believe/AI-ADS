@@ -23,7 +23,7 @@ fun ResultsScreen(api: Api, onBack: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(Unit) { try { r = api.results() } catch (e: Exception) { error = e.message } }
 
-    Screen("Ad results", onBack = onBack, lead = "Last 30 days, updated daily. Craft can only read your accounts; it never changes your ads or spends your money.") {
+    Screen("Ad results", onBack = onBack, lead = "Last 30 days, updated daily. Craft never changes the ads you already have, and any ad it creates for you starts paused.") {
         ErrorText(error)
         val res = r ?: run { if (error == null) Loading(); return@Screen }
         if (res.accounts.isEmpty()) Note("No ad accounts connected yet.")

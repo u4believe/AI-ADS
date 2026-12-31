@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { deleteAccount, requestCode, AuthError, verifyCode } from '../src/core/auth.ts';
-import { brevoProvider, emailFromEnv, EmailError, parseFrom, resendProvider, sendEmail, smtpProvider, type EmailMessage, type EmailProvider } from '../src/core/email.ts';
+import { brevoProvider, emailFromEnv, EmailError, parseFrom, resendProvider, sendEmail, smtpProvider, withBackup, type EmailMessage, type EmailProvider } from '../src/core/email.ts';
 import { queuePlanReminders } from '../src/services/billing/reminders.ts';
 import { setup } from './helpers.ts';
 
@@ -63,6 +63,51 @@ test('settings: a provider needs its key and a sender; production without one re
     delete process.env.RESEND_API_KEY;
     (process.env as Record<string, string>).NODE_ENV = 'production';
     assert.throws(() => emailFromEnv(), /not set up/);
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
+    Object.assign(process.env, keep);
+  }
+});
+
+test('with both keys set, the second provider takes over when the first is out of quota, down or not answering', async () => {
+  const calls: string[] = [];
+  let resend: () => Response = () => new Response('{}', { status: 500 });
+  let brevo = () => new Response(JSON.stringify({ messageId: 'm1' }), { status: 201 });
+  const f = (async (url: string, init: RequestInit) => {
+    assert.ok(init.signal, 'a provider that hangs is given up on');
+    calls.push(new URL(url).hostname);
+    return url.includes('resend') ? resend() : brevo();
+  }) as unknown as typeof fetch;
+  const keep = { ...process.env };
+  try {
+    Object.assign(process.env, { RESEND_API_KEY: 're_x', BREVO_API_KEY: 'brevo_x', EMAIL_FROM: 'Craft <hello@craft.ng>', EMAIL_PROVIDER: 'resend' });
+    const mail = emailFromEnv(f);
+    assert.equal(mail.name, 'resend, then brevo');
+    for (const fail of [() => new Response(JSON.stringify({ name: 'daily_quota_exceeded', message: 'You have reached your daily email sending quota.' }), { status: 429 }),
+      () => new Response('{}', { status: 500 }), () => { throw new TypeError('fetch failed'); }]) {
+      resend = fail;
+      calls.length = 0;
+      assert.deepEqual(await mail.send(message), { provider: 'brevo', id: 'm1' });
+      assert.deepEqual(calls, ['api.resend.com', 'api.brevo.com']);
+    }
+    // The log says which one really sent it.
+    await sendEmail(p.db, { ...message, to: 'backup@example.com' }, { kind: 'login_code', provider: mail });
+    assert.equal((await p.db.one<{ provider: string }>("SELECT provider FROM email_log WHERE to_address = 'backup@example.com'"))!.provider, 'brevo');
+
+    resend = () => new Response(JSON.stringify({ id: 'r1' }), { status: 200 });
+    calls.length = 0;
+    assert.deepEqual(await mail.send(message), { provider: 'resend', id: 'r1' });
+    assert.deepEqual(calls, ['api.resend.com'], 'the backup is not used when the first works');
+
+    resend = () => new Response('{}', { status: 429 });
+    brevo = () => new Response(JSON.stringify({ message: 'not enough credits' }), { status: 402 });
+    await assert.rejects(mail.send(message), (e: unknown) => e instanceof EmailError && /Resend refused.*429.*Brevo refused.*402.*not enough credits/.test(e.message));
+
+    process.env.EMAIL_PROVIDER = 'brevo';
+    assert.equal(emailFromEnv(f).name, 'brevo, then resend', 'EMAIL_PROVIDER chooses who goes first');
+    delete process.env.RESEND_API_KEY;
+    assert.equal(emailFromEnv(f).name, 'brevo', 'one key alone has no backup');
+    assert.equal(withBackup([mail]).name, mail.name);
   } finally {
     for (const k of Object.keys(process.env)) if (!(k in keep)) delete process.env[k];
     Object.assign(process.env, keep);
