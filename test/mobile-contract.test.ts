@@ -7,6 +7,7 @@ import type { z } from 'zod';
 import { createGateway } from '../src/core/ai/gateway.ts';
 import { localCoreOps } from '../src/core/ownerops.ts';
 import { runNextJob } from '../src/core/pipeline/jobs.ts';
+import { listCampaigns } from '../src/core/pipeline/step.ts';
 import * as C from '../src/services/mobile/contract.ts';
 import { startMobileServer } from '../src/services/mobile/main.ts';
 import { ROUTE_LIST } from '../src/services/mobile/router.ts';
@@ -25,6 +26,13 @@ async function call<T extends z.ZodTypeAny>(method: string, path: string, schema
   assert.equal(res.status, status, `${method} ${path}: ${JSON.stringify(json)}`);
   const parsed = schema.safeParse(json);
   assert.ok(parsed.success, `${method} ${path} does not match the contract: ${parsed.success ? '' : parsed.error.message}`);
+  // At every step, the light list (the menu, the campaigns page) must name the same step as the campaign itself.
+  const id = res.ok && method === 'GET' && /^\/api\/v1\/campaigns\/(cmp_[^/]+)$/.exec(path)?.[1];
+  if (id) {
+    const row = await p.db.one<{ client_id: string }>('SELECT client_id FROM campaigns WHERE id = ?', [id]);
+    assert.equal((await listCampaigns(p.db, row!.client_id)).find((c) => c.id === id)?.stage, json.stage);
+    assert.ok(!(await listCampaigns(p.db, 'demo')).some((c) => c.id === id), 'another business never sees it');
+  }
   return parsed.data;
 }
 const work = () => runNextJob(p, createGateway(p.db, [fakeProvider()]));
@@ -61,6 +69,11 @@ test('an owner signs in on the app and runs a whole campaign; every answer match
   await work();
   const hooks = await call('GET', `/api/v1/campaigns/${id}`, C.Campaign);
   await fetch(`${base}/api/v1/campaigns/${id}/hooks/${hooks.hooks[0].id}`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: '{"selected":true}' });
+  // One star is not the end of the step: the owner can star more until they ask for the ads.
+  const starring = await call('GET', `/api/v1/campaigns/${id}`, C.Campaign);
+  assert.equal(starring.stage, 'selection');
+  assert.equal(starring.owner_action, 'act');
+  assert.equal((await call('GET', '/api/v1/campaigns', C.CampaignList)).campaigns.find((x) => x.campaign_id === id)?.stage, 'selection');
   await fetch(`${base}/api/v1/campaigns/${id}/ads`, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
   await work();
   assert.equal((await call('GET', `/api/v1/campaigns/${id}`, C.Campaign)).owner_action, 'done');

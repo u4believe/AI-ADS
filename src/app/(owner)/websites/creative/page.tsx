@@ -65,7 +65,7 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
       {b && (
         <>
           <Card>
-            <h3 className="font-semibold text-white">Make the banners</h3>
+            <h3 className="font-semibold text-ink">Make the banners</h3>
             <p className="mt-1 text-sm text-muted">Craft makes every banner size from one photo, with your headline, button and logo added cleanly (no AI-garbled text), each small enough to load fast on mobile data. Add your logo and product photos in a campaign's “Pictures and videos” page first for the best result.</p>
             <form action={makeBannersAction} className="mt-4 grid gap-3 md:grid-cols-3">
               <input type="hidden" name="brief_id" value={saved!.id} />
@@ -81,13 +81,13 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
             </form>
             {sets.map((x) => (
               <div key={x.id} className="mt-5 border-t border-line pt-4">
-                <p className="text-sm text-white">{x.headline} <span className="text-muted">· {x.at}</span></p>
+                <p className="text-sm text-ink">{x.headline} <span className="text-muted">· {x.at}</span></p>
                 {x.status === 'ready' ? (
                   <>
                     {x.review?.summary && <p className="text-xs text-muted">{x.review.summary}</p>}
                     <div className="mt-3 flex flex-wrap items-start gap-3">
                       {BANNER_SIZES.map((size) => (
-                        <a key={size} href={`/api/web-banners/${x.id}/${size}?download=1`} className="text-center text-xs text-muted hover:text-white">
+                        <a key={size} href={`/api/web-banners/${x.id}/${size}?download=1`} className="text-center text-xs text-muted hover:text-ink">
                           <img src={`/api/web-banners/${x.id}/${size}`} alt={`Banner ${size}`} style={{ width: Math.min(Number(size.split('x')[0]), 300) }} className="rounded border border-line" />
                           <span className="mt-1 block">{size} · download</span>
                         </a>
@@ -101,46 +101,46 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
 
           <Card>
             <div className="font-mono text-xs uppercase tracking-wider text-faint">{b.businessName} · made {saved!.created_at}</div>
-            <h2 className="mt-1 font-display text-xl font-bold text-white">{b.recommendedFormat.label}</h2>
-            <p className="mt-1 text-sm text-zinc-300">{b.recommendedFormat.why}</p>
+            <h2 className="mt-1 font-display text-xl font-bold text-ink">{b.recommendedFormat.label}</h2>
+            <p className="mt-1 text-sm text-body">{b.recommendedFormat.why}</p>
             <p className="mt-1 text-sm text-muted">Expect a click rate of {b.recommendedFormat.expectedCtrRange}. Make new versions every {b.refreshCadenceWeeks} weeks.</p>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-3">
             {([['Headlines', b.copy.headlines], ['Second lines', b.copy.subheads], ['Buttons', b.copy.ctas]] as const).map(([title, list]) => (
               <Card key={title}>
-                <h3 className="font-semibold text-white">{title}</h3>
+                <h3 className="font-semibold text-ink">{title}</h3>
                 <ul className="mt-2 space-y-2 text-sm">
-                  {(list as string[]).map((t) => <li key={t} className="flex items-start justify-between gap-2 text-zinc-200"><span>{t}</span><CopyButton text={t} /></li>)}
+                  {(list as string[]).map((t) => <li key={t} className="flex items-start justify-between gap-2 text-body"><span>{t}</span><CopyButton text={t} /></li>)}
                 </ul>
               </Card>
             ))}
           </div>
-          <Card><h3 className="font-semibold text-white">Rules for the words</h3><Bullets items={b.copy.rules} /></Card>
+          <Card><h3 className="font-semibold text-ink">Rules for the words</h3><Bullets items={b.copy.rules} /></Card>
 
           <Card>
-            <h3 className="font-semibold text-white">Where a tap goes</h3>
+            <h3 className="font-semibold text-ink">Where a tap goes</h3>
             {b.destination.resolvedUrl
-              ? <div className="mt-2 flex flex-wrap items-center gap-3 break-all font-mono text-sm text-brand-light">{b.destination.resolvedUrl}<CopyButton text={b.destination.resolvedUrl} /></div>
+              ? <div className="mt-2 flex flex-wrap items-center gap-3 break-all font-mono text-sm text-accent">{b.destination.resolvedUrl}<CopyButton text={b.destination.resolvedUrl} /></div>
               : <p className="mt-2 text-sm text-warn">No link yet: add the number or address above.</p>}
             <p className="mt-2 text-sm text-muted">{b.destination.why} {b.destination.testInstruction}</p>
           </Card>
 
           <Card className="overflow-x-auto">
-            <h3 className="font-semibold text-white">Sizes to make</h3>
+            <h3 className="font-semibold text-ink">Sizes to make</h3>
             <p className="text-sm text-muted">Keep each file under {kb(b.weightBudget.nigeriaTargetBytes)} (Google refuses anything over {kb(b.weightBudget.googleHardLimitBytes)}). {b.weightBudget.why}</p>
             <table className="mt-3 w-full min-w-[560px] text-left text-sm">
               <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Size</th><th className="py-2 pr-3 font-medium">Name</th><th className="py-2 pr-3 font-medium">Where it shows</th><th className="py-2 font-medium">Priority</th></tr></thead>
               <tbody className="divide-y divide-line">
-                {b.sizes.map((z: any) => <tr key={z.size}><td className="py-2 pr-3 font-mono text-white">{z.size}</td><td className="py-2 pr-3">{z.name}</td><td className="py-2 pr-3 text-muted">{z.where}</td><td className="py-2"><Pill tone={z.priority === 1 ? 'brand' : 'neutral'}>{z.priority === 1 ? 'make first' : `priority ${z.priority}`}</Pill></td></tr>)}
+                {b.sizes.map((z: any) => <tr key={z.size}><td className="py-2 pr-3 font-mono text-ink">{z.size}</td><td className="py-2 pr-3">{z.name}</td><td className="py-2 pr-3 text-muted">{z.where}</td><td className="py-2"><Pill tone={z.priority === 1 ? 'brand' : 'neutral'}>{z.priority === 1 ? 'make first' : `priority ${z.priority}`}</Pill></td></tr>)}
               </tbody>
             </table>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-3">
-            <Card><h3 className="font-semibold text-white">Design direction</h3><Bullets items={b.designDirection} /></Card>
-            <Card><h3 className="font-semibold text-white">Don’t</h3><Bullets items={b.mustNotDo} /></Card>
-            <Card><h3 className="font-semibold text-white">Before you hand it over</h3><Bullets items={b.productionChecklist} /></Card>
+            <Card><h3 className="font-semibold text-ink">Design direction</h3><Bullets items={b.designDirection} /></Card>
+            <Card><h3 className="font-semibold text-ink">Don’t</h3><Bullets items={b.mustNotDo} /></Card>
+            <Card><h3 className="font-semibold text-ink">Before you hand it over</h3><Bullets items={b.productionChecklist} /></Card>
           </div>
         </>
       )}

@@ -17,6 +17,7 @@ export function connectionRoutes(c: LocalConnections): Routes {
     'POST /finish': (b) => plain(() => c.finish(cid(b), plat(b), String(b.state ?? ''), String(b.code ?? ''))),
     'POST /list': async (b) => ({ connections: await c.list(cid(b)) }),
     'POST /results': async (b) => ({ rows: await c.results(cid(b)) }),
+    'POST /daily': async (b) => ({ rows: await c.daily(cid(b)) }),
     'POST /choose': async (b) => { await plain(() => c.choose(cid(b), plat(b), String(b.accountId ?? ''))); return {}; },
     'POST /sync': (b) => plain(() => c.sync(cid(b), plat(b))),
     'POST /disconnect': async (b) => { await c.disconnect(cid(b), plat(b)); return {}; },

@@ -3,7 +3,7 @@
  * It deliberately caches only public, unchanging files (the build's hashed assets, icons and the offline page),
  * never an owner's pages or API answers, so nothing private stays on a shared phone.
  */
-const VERSION = 'craft-v1';
+const VERSION = 'craft-v2';
 const OFFLINE = '/offline.html';
 const PRECACHE = [OFFLINE, '/icons/icon-192.png', '/icons/icon-512.png'];
 

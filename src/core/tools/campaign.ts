@@ -1,3 +1,4 @@
+import { stageOf } from '../pipeline/step.ts';
 import { recordChoice } from '../craftai/choices.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -97,17 +98,10 @@ async function load(ctx: ToolContext, campaignId: string) {
   const copy = row.copy_and_briefs;
   const tracking = row.tracking_plan;
 
-  let stage: keyof typeof STAGE_NEXT;
-  if (!offers.length) stage = 'offers';
-  else if (!offers.some((o) => o.approved)) stage = 'offer_approval';
-  else if (!angles.length) stage = 'angles';
-  else if (!angles.some((a) => a.approved)) stage = 'angle_approval';
-  else if (!live.length) stage = 'hooks';
-  else if (live.some((h) => h.critic_score === null)) stage = 'critic';
-  else if (!live.some((h) => h.selected)) stage = 'selection';
-  else if (!copy) stage = 'copy_and_briefs';
-  else if (!tracking) stage = 'tracking_plan';
-  else stage = 'complete';
+  const stage: keyof typeof STAGE_NEXT = stageOf({
+    offers: offers.length, offer_ok: offers.some((o) => o.approved), angles: angles.length, angle_ok: angles.some((x) => x.approved),
+    hooks: live.length, unscored: live.some((h) => h.critic_score === null), starred: live.some((h) => h.selected), copy: !!copy, tracking: !!tracking,
+  });
 
   return { campaign_id: row.id, goal: row.goal, created_at: row.created_at, stage, next_step: STAGE_NEXT[stage], offers, angles, hooks, best_hook_ids: bestTen, copy_and_briefs: copy, tracking_plan: tracking };
 }

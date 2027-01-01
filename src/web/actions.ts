@@ -632,12 +632,13 @@ export async function chooseConnectionAccountAction(form: FormData) {
 export async function syncConnectionAction(form: FormData) {
   const s = await requireOwner();
   const p = await connPlatform(form);
+  const from = form.get('return') === 'results' ? '/results' : '/connections';
   try {
     await connections().sync(s.clientId, p);
   } catch (err) {
-    back('/connections', err instanceof Error ? err.message : 'Could not get results just now.');
+    back(from, err instanceof Error ? err.message : 'Could not get results just now.');
   }
-  redirect('/connections?synced=1');
+  redirect(`${from}?synced=1`);
 }
 
 export async function disconnectAction(form: FormData) {

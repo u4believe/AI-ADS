@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { chooseAccount, ConnectionError, disconnect, finishConnection, startConnection, syncConnection } from '../src/services/connections/connections.ts';
+import { LocalConnections } from '../src/services/connections/api.ts';
 import { open, seal, SecretsError } from '../src/core/secrets.ts';
 import { setup } from './helpers.ts';
 
@@ -99,6 +100,17 @@ test('TikTok: sign-in only for the business that started it, once; then accounts
   const row = await cdb.one<any>("SELECT ad_name, ad_text, spend_micro, impressions, clicks, results, day::text FROM connected_ad_results WHERE client_id = 'demo' AND platform = 'tiktok'");
   assert.deepEqual([row.ad_name, row.day, Number(row.spend_micro), Number(row.impressions), Number(row.clicks), Number(row.results)], ['Totes — hook 1', '2026-12-16', 12500500000, 8000, 140, 9]);
   assert.match(row.ad_text, /Tap to message us/);
+
+  // The daily totals behind the Results chart: ads on one day added up, 30 days only, this business only.
+  await cdb.run(`INSERT INTO connected_ad_results (client_id, platform, account_id, ad_id, day, spend_micro, results)
+    VALUES ('demo','tiktok','7001','x1',current_date - 1,2000000,1), ('demo','tiktok','7001','x2',current_date - 1,3000000,2), ('demo','tiktok','7001','x1',current_date - 40,9000000,9)`);
+  const api2 = new LocalConnections(cdb);
+  const yesterday = (await cdb.one<{ d: string }>('SELECT (current_date - 1)::text AS d'))!.d;
+  const days = await api2.daily('demo');
+  assert.deepEqual(days.find((d) => d.day === yesterday), { platform: 'tiktok', day: yesterday, spend_micro: 5000000, results: 3 });
+  assert.ok(!days.some((d) => d.spend_micro === 9000000), 'older than 30 days is left out');
+  assert.deepEqual(await api2.daily('rival'), []);
+  await cdb.run("DELETE FROM connected_ad_results WHERE ad_id IN ('x1', 'x2')");
 });
 
 test('Google Ads: lasting access, accounts with names and currency, results across pages, refreshed access, disconnect revokes', async () => {

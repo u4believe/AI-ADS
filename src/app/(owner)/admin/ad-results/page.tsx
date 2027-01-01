@@ -48,7 +48,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
 
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
-          <h2 className="font-semibold text-white">From the shared Drive folder</h2>
+          <h2 className="font-semibold text-ink">From the shared Drive folder</h2>
           <p className="mt-1 text-sm text-muted">Reads every export and key sheet in the folder. Run it whenever the ads creator adds files; anything already imported is skipped.</p>
           <form action={adminImportDriveAction} className="mt-4 flex flex-col gap-3">
             <input name="folder" defaultValue={process.env.AIADS_ADS_DRIVE_FOLDER ?? ''} placeholder="https://drive.google.com/drive/folders/…" className={`${small} w-full`} />
@@ -56,23 +56,23 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
           </form>
         </Card>
         <Card>
-          <h2 className="font-semibold text-white">Upload a file</h2>
+          <h2 className="font-semibold text-ink">Upload a file</h2>
           <p className="mt-1 text-sm text-muted">An Ads Manager export (.csv or .xlsx) or a key sheet (campaign name → type of business).</p>
           <form action="/api/admin/ad-import" method="post" encType="multipart/form-data" className="mt-4 flex flex-col gap-3">
             <input name="account" list="accounts" required placeholder="Whose ad account? e.g. CLIENT ACCOUNT" className={`${small} w-full`} />
             <datalist id="accounts">{accounts.map((a) => <option key={a} value={a} />)}</datalist>
-            <input name="file" type="file" accept=".csv,.xlsx" required className="text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-raised file:px-4 file:py-1.5 file:text-sm file:text-white" />
+            <input name="file" type="file" accept=".csv,.xlsx" required className="min-w-0 max-w-full text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-raised file:px-4 file:py-1.5 file:text-sm file:text-ink" />
             <Button type="submit" variant="secondary" className="self-start">Upload</Button>
           </form>
         </Card>
       </div>
 
-      <h2 id="meta" className="scroll-mt-24 text-lg font-semibold text-white">Connected Meta ad accounts</h2>
+      <h2 id="meta" className="scroll-mt-24 text-lg font-semibold text-ink">Connected Meta ad accounts</h2>
       <Card>
         <p className="text-sm text-muted">Read-only access through Meta&apos;s Marketing API. Every day the worker pulls each account&apos;s results ad by ad, with the ad&apos;s words and picture, so no export is needed and the memory learns from real winners and losers.</p>
         {!tokenSet ? (
-          <div className="mt-4 space-y-2 text-sm text-zinc-300">
-            <p className="text-white">Not connected yet. To connect:</p>
+          <div className="mt-4 space-y-2 text-sm text-body">
+            <p className="text-ink">Not connected yet. To connect:</p>
             <ol className="list-decimal space-y-1.5 pl-5">
               <li>In Craft&apos;s Meta Business portfolio (business.facebook.com), note its <b>Business ID</b> (Settings → Business info) and send it to the ads creator.</li>
               <li>The ads creator shares his ad accounts with Craft: <b>Settings → Accounts → Ad accounts → choose the account → Assign partners → Business ID</b>, with <b>View performance</b> only.</li>
@@ -91,7 +91,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
               {metaAccounts.map((a) => (
                 <li key={a.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="min-w-0">
-                    <div className="text-white">{a.name} <span className="text-xs text-muted">· {a.id} · {a.currency}</span></div>
+                    <div className="text-ink">{a.name} <span className="text-xs text-muted">· {a.id} · {a.currency}</span></div>
                     <div className="text-xs text-muted">{a.synced ? `Last synced ${a.synced}, results to ${a.synced_until}` : 'Not synced yet'}</div>
                     {a.last_error && <div className="text-xs text-bad">Last sync failed: {a.last_error}</div>}
                   </div>
@@ -103,7 +103,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
                   </form>
                   <form action={adminAccountPermissionAction} className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-line p-3">
                     <input type="hidden" name="id" value={a.id} />
-                    <span className="text-sm text-white">May Craft learn from these ads?</span>
+                    <span className="text-sm text-ink">May Craft learn from these ads?</span>
                     <Pill tone={a.permission === 'refused' || a.permission === 'pending' ? 'warn' : 'brand'}>{PERMISSION_LABEL[a.permission as Permission]}</Pill>
                     <select name="permission" aria-label="Permission" defaultValue={a.permission} className={`${small} w-auto`}>{PERMISSIONS.map((x) => <option key={x} value={x}>{PERMISSION_LABEL[x]}</option>)}</select>
                     <input name="note" defaultValue={a.permission_note ?? ''} placeholder="Who agreed, and how" className={`${small} w-64`} />
@@ -119,7 +119,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
         )}
       </Card>
 
-      <h2 className="text-lg font-semibold text-white">What the results say</h2>
+      <h2 className="text-lg font-semibold text-ink">What the results say</h2>
       <Card className="overflow-x-auto">
         {benchmarks.length === 0 ? <p className="text-sm text-muted">Nothing to show yet: import an export and give its campaigns a type of business.</p> : (
           <table className="w-full min-w-[860px] text-left text-sm">
@@ -129,7 +129,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
             <tbody className="divide-y divide-line">
               {benchmarks.map((b) => (
                 <tr key={`${b.businessType}-${b.kind}`}>
-                  <td className="py-2 pr-3 text-white">{typeLabel(b.businessType)}</td>
+                  <td className="py-2 pr-3 text-ink">{typeLabel(b.businessType)}</td>
                   <td className="py-2 pr-3 tabular-nums">{b.costPerResult ? `${naira(Math.round(b.costPerResult.median))} per ${b.kindLabel}` : '—'}</td>
                   <td className="py-2 pr-3 tabular-nums text-muted">{b.costPerResult ? `${naira(Math.round(b.costPerResult.low))}–${naira(Math.round(b.costPerResult.high))}` : '—'}</td>
                   <td className="py-2 pr-3 text-right tabular-nums">{b.campaignsWithResults} of {b.campaignsTested}</td>
@@ -149,15 +149,15 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
         </p>
       </Card>
 
-      <h2 className="text-lg font-semibold text-white">Still missing</h2>
+      <h2 className="text-lg font-semibold text-ink">Still missing</h2>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Card><div className="font-mono text-[11px] uppercase text-faint">Campaigns with no type</div><div className="mt-1 font-display text-2xl font-bold text-white">{unmatched.length}</div><a href="#unmatched" className="text-xs text-brand-light">Fill in below</a></Card>
-        <Card><div className="font-mono text-[11px] uppercase text-faint">Unnamed conversions</div><div className="mt-1 font-display text-2xl font-bold text-white">{unnamed.size}</div><a href="#conversions" className="text-xs text-brand-light">Name them below</a></Card>
-        <Card><div className="font-mono text-[11px] uppercase text-faint">Sales campaigns with no price</div><div className="mt-1 font-display text-2xl font-bold text-white">{withoutPrice}</div><p className="text-xs text-muted">Without price and cost, profit is unknown.</p></Card>
-        <Card><div className="font-mono text-[11px] uppercase text-faint">Columns missing from the last export</div><div className="mt-1 font-display text-2xl font-bold text-white">{latestMissing?.length ?? 0}</div><p className="text-xs text-muted">{latestMissing?.map((c) => c.name).join(', ') || 'None'}</p></Card>
+        <Card><div className="font-mono text-[11px] uppercase text-faint">Campaigns with no type</div><div className="mt-1 font-display text-2xl font-bold text-ink">{unmatched.length}</div><a href="#unmatched" className="text-xs text-accent">Fill in below</a></Card>
+        <Card><div className="font-mono text-[11px] uppercase text-faint">Unnamed conversions</div><div className="mt-1 font-display text-2xl font-bold text-ink">{unnamed.size}</div><a href="#conversions" className="text-xs text-accent">Name them below</a></Card>
+        <Card><div className="font-mono text-[11px] uppercase text-faint">Sales campaigns with no price</div><div className="mt-1 font-display text-2xl font-bold text-ink">{withoutPrice}</div><p className="text-xs text-muted">Without price and cost, profit is unknown.</p></Card>
+        <Card><div className="font-mono text-[11px] uppercase text-faint">Columns missing from the last export</div><div className="mt-1 font-display text-2xl font-bold text-ink">{latestMissing?.length ?? 0}</div><p className="text-xs text-muted">{latestMissing?.map((c) => c.name).join(', ') || 'None'}</p></Card>
       </div>
 
-      <h2 id="unmatched" className="scroll-mt-24 text-lg font-semibold text-white">Campaigns with no type of business ({unmatched.length})</h2>
+      <h2 id="unmatched" className="scroll-mt-24 text-lg font-semibold text-ink">Campaigns with no type of business ({unmatched.length})</h2>
       <Card className="overflow-x-auto">
         {unmatched.length === 0 ? <p className="text-sm text-muted">Every imported campaign has a type of business.</p> : (
           <table className="w-full min-w-[900px] text-left text-sm">
@@ -165,7 +165,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
             <tbody className="divide-y divide-line">
               {unmatched.map((c) => (
                 <tr key={`${c.account}-${c.campaign}`}>
-                  <td className="py-2 pr-3"><div className="text-white">{c.campaign}</div><div className="text-xs text-muted">{c.account} · {c.first} to {c.last}</div></td>
+                  <td className="py-2 pr-3"><div className="text-ink">{c.campaign}</div><div className="text-xs text-muted">{c.account} · {c.first} to {c.last}</div></td>
                   <td className="py-2 pr-3 text-right tabular-nums">{naira(Math.round(c.spendNgn))}</td>
                   <td className="py-2 pr-3 tabular-nums">{c.results ? `${c.results} ${KIND_LABEL[c.kind]}${c.results === 1 ? '' : 's'}` : 'none'}</td>
                   <td className="py-2">
@@ -189,14 +189,14 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
         )}
       </Card>
 
-      <h2 id="conversions" className="scroll-mt-24 text-lg font-semibold text-white">Custom conversions</h2>
+      <h2 id="conversions" className="scroll-mt-24 text-lg font-semibold text-ink">Custom conversions</h2>
       <Card>
         <p className="text-sm text-muted">Ads Manager exports custom conversions as numbers only. Until each one is named, its results are left out of the benchmarks. Ask the ads creator what each one counts (Events Manager → Custom conversions shows the ID).</p>
         <ul className="mt-4 divide-y divide-line">
           {[...unnamed.values()].map((u) => (
             <li key={`${u.account}-${u.indicator}`} className="flex flex-wrap items-center justify-between gap-3 py-3">
               <div className="min-w-0">
-                <div className="break-all font-mono text-xs text-white">{u.indicator.replace('actions:offsite_conversion.', '')}</div>
+                <div className="break-all font-mono text-xs text-ink">{u.indicator.replace('actions:offsite_conversion.', '')}</div>
                 <div className="text-xs text-muted">{u.account} · {u.results} results · used by {u.campaigns.join(', ')}</div>
               </div>
               <form action={adminNameConversionAction} className="flex flex-wrap gap-2">
@@ -214,14 +214,14 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
           ))}
           {conversionNames.map((n) => (
             <li key={`${n.account}-${n.indicator}`} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
-              <span className="text-white">{n.label} <span className="text-muted">· {n.account}</span></span><Pill tone="brand">{KIND_LABEL[n.kind as keyof typeof KIND_LABEL]}</Pill>
+              <span className="text-ink">{n.label} <span className="text-muted">· {n.account}</span></span><Pill tone="brand">{KIND_LABEL[n.kind as keyof typeof KIND_LABEL]}</Pill>
             </li>
           ))}
           {unnamed.size === 0 && conversionNames.length === 0 && <li className="py-3 text-sm text-muted">None yet.</li>}
         </ul>
       </Card>
 
-      <h2 className="text-lg font-semibold text-white">Every campaign</h2>
+      <h2 className="text-lg font-semibold text-ink">Every campaign</h2>
       <Card className="overflow-x-auto">
         <table className="w-full min-w-[1000px] text-left text-sm">
           <thead className="text-xs uppercase text-muted">
@@ -230,7 +230,7 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
           <tbody className="divide-y divide-line">
             {summaries.map((c) => (
               <tr key={`${c.account}-${c.campaign}`}>
-                <td className="py-2 pr-3"><div className="text-white">{c.campaign}</div><div className="text-xs text-muted">{c.account}{c.clientCode ? ` · ${c.clientCode}` : ''} · {c.first} to {c.last}</div></td>
+                <td className="py-2 pr-3"><div className="text-ink">{c.campaign}</div><div className="text-xs text-muted">{c.account}{c.clientCode ? ` · ${c.clientCode}` : ''} · {c.first} to {c.last}</div></td>
                 <td className="py-2 pr-3 text-muted">{typeLabel(c.businessType)}</td>
                 <td className="py-2 pr-3 text-right tabular-nums">{c.activeDays}</td>
                 <td className="py-2 pr-3 text-right tabular-nums">{naira(Math.round(c.spendNgn))}</td>
@@ -246,12 +246,12 @@ export default async function AdResults({ searchParams }: { searchParams: Promis
         <p className="mt-3 text-xs text-muted">Hook: 3-second video plays per impression (blank for picture ads). Later vs earlier cost: cost per result in the second half of a campaign&apos;s days against the first half — a winning ad wearing out shows up here.</p>
       </Card>
 
-      <h2 className="text-lg font-semibold text-white">Imports</h2>
+      <h2 className="text-lg font-semibold text-ink">Imports</h2>
       <Card>
         <ul className="divide-y divide-line text-sm">
           {imports.map((i) => (
             <li key={i.id} className="py-2">
-              <span className="text-white">{i.file_name}</span> <span className="text-muted">· {i.account} · {i.level} level · {i.rows_saved} rows · {i.period_start} to {i.period_end} · {i.source}</span>
+              <span className="text-ink">{i.file_name}</span> <span className="text-muted">· {i.account} · {i.level} level · {i.rows_saved} rows · {i.period_start} to {i.period_end} · {i.source}</span>
               {(i.missing_columns as { name: string }[]).length > 0 && <div className="text-xs text-warn">Missing: {(i.missing_columns as { name: string }[]).map((c) => c.name).join(', ')}</div>}
             </li>
           ))}

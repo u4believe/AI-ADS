@@ -46,7 +46,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
               </div>
               <div className="flex flex-wrap gap-2">
                 {(!c || c.status !== 'connected' || c.ends_soon) && (setup.ready
-                  ? <a href={`/api/connections/${p}/start`} className="inline-flex items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">{c ? 'Connect again' : `Connect ${p === 'meta' ? 'Facebook' : CONN_LABEL[p].split(' ')[0]}`}</a>
+                  ? <a href={`/api/connections/${p}/start`} className="inline-flex items-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">{c ? 'Connect again' : `Connect ${p === 'meta' ? 'Facebook' : CONN_LABEL[p].split(' ')[0]}`}</a>
                   : <span className="text-sm text-muted">Coming soon</span>)}
                 {c?.status === 'connected' && c.account_id && <form action={syncConnectionAction}><input type="hidden" name="platform" value={p} /><Button type="submit" variant="secondary">Update results</Button></form>}
                 {c && <form action={disconnectAction}><input type="hidden" name="platform" value={p} /><Button type="submit" variant="secondary">Disconnect</Button></form>}
@@ -82,7 +82,7 @@ export default async function Connections({ searchParams }: { searchParams: Prom
                     <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Ad</th><th className="py-2 pr-3 text-right font-medium">Spent</th><th className="py-2 pr-3 text-right font-medium">Views</th><th className="py-2 pr-3 text-right font-medium">Clicks</th><th className="py-2 pr-3 text-right font-medium">Results</th><th className="py-2 text-right font-medium">Per result</th></tr></thead>
                     <tbody className="divide-y divide-line">
                       {mine.map((r) => (
-                        <tr key={r.ad_id}><td className="py-2 pr-3 text-white">{r.ad_name ?? `Ad ${r.ad_id}`}</td><td className="py-2 pr-3 text-right tabular-nums">{money(r.spend_micro, c.currency)}</td>
+                        <tr key={r.ad_id}><td className="py-2 pr-3 text-ink">{r.ad_name ?? `Ad ${r.ad_id}`}</td><td className="py-2 pr-3 text-right tabular-nums">{money(r.spend_micro, c.currency)}</td>
                           <td className="py-2 pr-3 text-right tabular-nums">{Number(r.impressions).toLocaleString('en-NG')}</td><td className="py-2 pr-3 text-right tabular-nums">{Number(r.clicks).toLocaleString('en-NG')}</td>
                           <td className="py-2 pr-3 text-right tabular-nums">{Math.round(r.results).toLocaleString('en-NG')}</td><td className="py-2 text-right tabular-nums">{r.results >= 1 ? money(r.spend_micro / r.results, c.currency) : '—'}</td></tr>
                       ))}

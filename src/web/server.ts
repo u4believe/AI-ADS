@@ -1,11 +1,13 @@
 /** Server-side helpers for the web app: one database pool per process, the session, and owner tool calls. */
 import { randomUUID } from 'node:crypto';
+import { cache } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { sessionFor, type Session } from '../core/auth.ts';
 import { openDb, type Db } from '../core/db.ts';
 import { learning, migrateAll } from '../core/services.ts';
 import { runTool, type Platform, type ToolOutcome } from '../core/gate.ts';
+import { listCampaigns } from '../core/pipeline/step.ts';
 import { openPlatform } from '../core/platform.ts';
 import { TOOLS } from '../core/tools/index.ts';
 
@@ -32,10 +34,11 @@ export const db = async (): Promise<Db> => (await platform()).db;
 /** The learning store, for the back office's Ad results and Ad library. */
 export const learningDb = async (): Promise<Db> => { await platform(); return learning(); };
 
-export async function currentSession(): Promise<Session | null> {
+/** Read once per request, so the layout and the page share one session. */
+export const currentSession = cache(async (): Promise<Session | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   return sessionFor(await db(), token);
-}
+});
 
 export async function requireOwner(): Promise<Session> {
   const s = await currentSession();
@@ -64,6 +67,17 @@ export async function asOwnerOk<T = any>(session: Session, tool: string, input: 
   if (!out.ok) throw new Error(out.message);
   return out.result as T;
 }
+
+const OWNER_TURN = new Set(['offer_approval', 'angle_approval', 'selection']);
+export interface CampaignRow { id: string; goal: string | null; created_at: Date; stage: string; failed: boolean; needsOwner: boolean; href: string }
+
+/** The owner's campaigns, newest first, and whether each is waiting for them. Read once per page, however many parts ask. */
+export const campaignsOf = cache(async (session: Session): Promise<CampaignRow[]> => {
+  return (await listCampaigns(await db(), session.clientId)).map((c) => {
+    const failed = c.job_status === 'failed' && c.stage !== 'complete';
+    return { ...c, failed, needsOwner: failed || OWNER_TURN.has(c.stage), href: c.stage === 'complete' ? `/campaigns/${c.id}/package` : `/campaigns/${c.id}` };
+  });
+});
 
 export const naira = (n: number | null | undefined) => (typeof n === 'number' ? `₦${Math.round(n).toLocaleString('en-NG')}` : '—');
 export const usd = (micro: number) => `$${(micro / 1_000_000).toFixed(2)}`;

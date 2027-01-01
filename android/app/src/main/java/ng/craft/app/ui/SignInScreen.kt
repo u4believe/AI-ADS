@@ -33,14 +33,15 @@ fun SignInScreen(api: Api, onSignedIn: () -> Unit) {
     }
 
     Screen(
-        title = if (codeSent) "Check your email" else "Sign in to Craft",
-        lead = if (codeSent) "We sent a 6-digit code to $email. It works for 10 minutes." else "Enter your email and we'll send you a code. New here? This creates your account.",
+        title = if (codeSent) "Check your email" else "Sign in without a password",
+        lead = if (codeSent) "We sent a 6-digit code to $email. It works for 10 minutes." else "We email you a 6-digit code. New here? This creates your account.",
+        logo = true,
     ) {
         if (!codeSent) {
             OutlinedTextField(
                 value = email, onValueChange = { email = it.trim() }, label = { Text("Email") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
+                shape = FieldShape, modifier = Modifier.fillMaxWidth(),
             )
             ErrorText(error)
             Primary("Send my code", busy = busy, enabled = email.contains('@'), onClick = { run { api.requestCode(email); codeSent = true } })
@@ -48,7 +49,7 @@ fun SignInScreen(api: Api, onSignedIn: () -> Unit) {
             OutlinedTextField(
                 value = code, onValueChange = { v -> code = v.filter(Char::isDigit).take(6) }, label = { Text("6-digit code") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
-                modifier = Modifier.fillMaxWidth(),
+                shape = FieldShape, modifier = Modifier.fillMaxWidth(),
             )
             ErrorText(error)
             Primary("Sign in", busy = busy, enabled = code.length == 6, onClick = {

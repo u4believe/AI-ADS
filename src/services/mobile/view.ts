@@ -2,6 +2,7 @@
  * The shapes the mobile app reads. Kept apart from the tools' own outputs so the app's contract (API v1) stays
  * stable when the tools change: add fields freely, but never rename or remove one an app version relies on.
  */
+import { shownStage } from '../../core/pipeline/step.ts';
 import { answerLabel, multiValues, questionsFor, type Question } from '../../core/interview.ts';
 
 export function questionView(q: Question, profile: Record<string, unknown>) {
@@ -26,7 +27,8 @@ const STEP_LABEL: Record<string, string> = {
 
 /** What the owner must do now: 'wait' (Craft is working), 'act' (choose something), 'retry' (a step failed) or 'done'. */
 export function campaignView(c: any, job: { stage: string; status: string; owner_message: string | null } | undefined) {
-  const waiting = ['offers', 'angles', 'hooks', 'critic', 'copy_and_briefs', 'tracking_plan'].includes(c.stage);
+  const stage = shownStage(c.stage, job);
+  const waiting = ['offers', 'angles', 'hooks', 'critic', 'copy_and_briefs', 'tracking_plan'].includes(stage);
   const failed = job?.status === 'failed';
   const busy = job && (job.status === 'queued' || job.status === 'running');
   const best = new Set<string>(c.best_hook_ids ?? []);
@@ -34,9 +36,9 @@ export function campaignView(c: any, job: { stage: string; status: string; owner
     campaign_id: c.campaign_id,
     goal: c.goal ?? null,
     created_at: c.created_at,
-    stage: c.stage,
-    step_label: STEP_LABEL[c.stage] ?? c.stage,
-    next_step: c.next_step,
+    stage,
+    step_label: STEP_LABEL[stage] ?? stage,
+    next_step: stage === c.stage ? c.next_step : 'Star the hooks you like, then press "Write my ads".',
     owner_action: c.stage === 'complete' ? 'done' : failed && !busy ? 'retry' : waiting || busy ? 'wait' : 'act',
     job: job ? { stage: job.stage, status: job.status, message: job.owner_message } : null,
     offers: (c.offers ?? []).map((o: any) => ({

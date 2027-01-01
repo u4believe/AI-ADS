@@ -12,6 +12,7 @@ import { answerFollowup, followupState, requestFollowups, skipRemaining } from '
 import { questionsFor } from './interview.ts';
 import { runTool, type Platform } from './gate.ts';
 import { enqueue, latestJob } from './pipeline/jobs.ts';
+import { listCampaigns } from './pipeline/step.ts';
 import { forgetDevice, registerDevice } from './push.ts';
 import { TOOLS } from './tools/index.ts';
 import { campaignStartBlock, plansEnabled, usageFor } from './usage.ts';
@@ -88,15 +89,7 @@ const OPS: Record<string, Op> = {
   'interview.skip_followups': async (p, s) => { await skipRemaining(p.db, s.clientId); return { skipped: true }; },
   margin: (p, s) => tool(p, s, 'get_margin_check'),
 
-  campaigns: async (p, s) => {
-    const rows = await p.db.all<{ id: string; goal: string | null; created_at: Date }>('SELECT id, goal, created_at FROM campaigns WHERE client_id = ? ORDER BY created_at DESC LIMIT 100', [s.clientId]);
-    const out = [];
-    for (const r of rows) {
-      const c = await tool(p, s, 'get_campaign', { campaign_id: r.id });
-      out.push({ campaign_id: r.id, goal: r.goal, created_at: r.created_at, stage: c.stage, job_status: (await latestJob(p.db, r.id))?.status ?? null });
-    }
-    return { campaigns: out };
-  },
+  campaigns: async (p, s) => ({ campaigns: (await listCampaigns(p.db, s.clientId)).map(({ id, ...c }) => ({ campaign_id: id, ...c })) }),
   'campaigns.start': async (p, s, b) => {
     const blocked = await campaignStartBlock(p.db, s.clientId);
     if (blocked) throw new ServiceError(402, 'plan', blocked);

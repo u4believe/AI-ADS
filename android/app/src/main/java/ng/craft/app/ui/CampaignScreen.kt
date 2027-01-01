@@ -1,6 +1,7 @@
 package ng.craft.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Checkbox
@@ -49,6 +50,7 @@ fun CampaignScreen(api: Api, id: String, campaignChanged: SharedFlow<String>, pu
 
     val cur = c ?: return Screen("Campaign", onBack = onBack) { ErrorText(error); if (error == null) Loading() }
     Screen(cur.step_label, onBack = onBack, lead = cur.goal?.takeIf { it.isNotBlank() }) {
+        Stepper(stepOf(cur.stage))
         ErrorText(error)
         when (cur.owner_action) {
             "wait" -> Panel {
@@ -69,9 +71,18 @@ fun CampaignScreen(api: Api, id: String, campaignChanged: SharedFlow<String>, pu
                     Note(cur.next_step)
                     cur.offers.forEach { o ->
                         Panel {
-                            Text(o.title, style = MaterialTheme.typography.titleMedium)
+                            Text(o.title, style = MaterialTheme.typography.titleLarge)
                             Text(o.what_customer_gets)
-                            Note("Customer pays ${naira(o.price_ngn)} · you keep ${naira(o.margin_ngn)} per sale · most to pay for one customer: ${naira(o.max_cost_per_customer_ngn)}")
+                            listOf(listOf("Customer pays" to o.price_ngn, "You keep" to o.margin_ngn), listOf("Max per customer" to o.max_cost_per_customer_ngn, "Aim for" to o.target_cost_per_customer_ngn)).forEach { pair ->
+                                Row(Modifier.fillMaxWidth()) {
+                                    pair.forEach { (k, v) ->
+                                        Column(Modifier.weight(1f)) {
+                                            Text(k, style = MaterialTheme.typography.bodySmall, color = CraftColors.Muted)
+                                            Text(naira(v), style = MaterialTheme.typography.labelLarge, color = if (k == "You keep" && (v ?: 0.0) > 0) CraftColors.Good else CraftColors.Ink)
+                                        }
+                                    }
+                                }
+                            }
                             o.warning?.let { Text(it, color = CraftColors.Warn, style = MaterialTheme.typography.bodyMedium) }
                             Primary("Choose this offer", busy = busy, onClick = { act { api.chooseOffer(id, o.id) } })
                         }
@@ -101,11 +112,11 @@ fun CampaignScreen(api: Api, id: String, campaignChanged: SharedFlow<String>, pu
                         val on = h.id in starred
                         Panel(highlighted = on) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(h.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+                                Text(h.text, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                                 IconToggleButton(checked = on, onCheckedChange = { now ->
                                     starred = if (now) starred + h.id else starred - h.id
                                     scope.launch { try { api.starHook(id, h.id, now) } catch (e: Exception) { error = e.message; starred = if (now) starred - h.id else starred + h.id } }
-                                }) { Text(if (on) "★" else "☆", color = if (on) CraftColors.Sun else CraftColors.Muted, style = MaterialTheme.typography.headlineSmall) }
+                                }) { Text(if (on) "★" else "☆", color = if (on) CraftColors.Brand else CraftColors.Muted, style = MaterialTheme.typography.headlineSmall) }
                             }
                             Note(listOfNotNull(h.platform, h.language_style, h.score?.let { "score ${it.toInt()}" }).joinToString(" · "))
                         }

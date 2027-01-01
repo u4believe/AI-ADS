@@ -38,7 +38,7 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
       {conn && sites.length > 0 && sets.length > 0 && (
         <Card>
           <form action={publishDisplayAction} className="grid gap-4">
-            <p className="text-sm text-muted">Google Ads account: <span className="text-white">{conn.account_name}</span>{conn.currency ? ` · ${conn.currency}` : ''}</p>
+            <p className="text-sm text-muted">Google Ads account: <span className="text-ink">{conn.account_name}</span>{conn.currency ? ` · ${conn.currency}` : ''}</p>
             <fieldset>
               <legend className="text-sm font-medium">Websites to show your ad on</legend>
               <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2 text-sm">
@@ -65,7 +65,7 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
       {runs.map((r) => (
         <Card key={r.id}>
           <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-            <span className="text-white">{r.settings.sites.join(', ')} <span className="text-muted">· {r.at}</span></span>
+            <span className="text-ink">{r.settings.sites.join(', ')} <span className="text-muted">· {r.at}</span></span>
             <span className={r.status === 'failed' ? 'text-bad' : r.status === 'done' ? 'text-good' : 'text-muted'}>
               {r.status === 'done' ? <>Created, paused. <a href={r.created.manage_url} target="_blank" rel="noopener noreferrer" className="underline">Check and switch on in Google Ads ↗</a></> : r.status === 'failed' ? `Failed: ${r.error}` : 'Creating…'}
             </span>
@@ -73,7 +73,7 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
           {r.status === 'done' && (
             <div className="mt-3 text-sm">
               <p className="text-muted">Each website has its own code. When someone messages you, the first message includes it — count them per site and enter the numbers in the <Link href="/websites/audit" className="underline">weekly check</Link>.</p>
-              <ul className="mt-2 flex flex-wrap gap-2">{r.settings.per_site.map((p: any) => <li key={p.domain} className="rounded-full border border-line px-3 py-1">{p.domain}: <span className="font-mono text-brand-light">{p.code}</span></li>)}</ul>
+              <ul className="mt-2 flex flex-wrap gap-2">{r.settings.per_site.map((p: any) => <li key={p.domain} className="rounded-full border border-line px-3 py-1">{p.domain}: <span className="font-mono text-accent">{p.code}</span></li>)}</ul>
             </div>
           )}
         </Card>

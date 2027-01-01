@@ -37,7 +37,7 @@ export default async function MediaPlan({ searchParams }: { searchParams: Promis
         <>
           <Card>
             <div className="font-mono text-xs uppercase tracking-wider text-faint">{naira(p.input.budgetNgn)} over {p.input.durationDays} days · {naira(p.dailyBudgetNgn)} a day · made {saved!.created_at}</div>
-            <h2 className="mt-1 font-display text-xl font-bold text-white">{p.benchmarkComparison.verdict}</h2>
+            <h2 className="mt-1 font-display text-xl font-bold text-ink">{p.benchmarkComparison.verdict}</h2>
             <p className="mt-1 text-sm text-muted">Compared with {p.benchmarkComparison.basis}: {range(p.benchmarkComparison.metaCplNgn, '₦')} per result.</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-4">
               <Stat label="People who see it" value={range(f.impressions)} />
@@ -50,12 +50,12 @@ export default async function MediaPlan({ searchParams }: { searchParams: Promis
           </Card>
 
           <Card className="overflow-x-auto">
-            <h3 className="font-semibold text-white">Where the money goes</h3>
+            <h3 className="font-semibold text-ink">Where the money goes</h3>
             <table className="mt-3 w-full min-w-[640px] text-left text-sm">
               <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Way of buying</th><th className="py-2 pr-3 text-right font-medium">Share</th><th className="py-2 pr-3 text-right font-medium">Budget</th><th className="py-2 font-medium">Why</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {p.allocations.map((a: any) => (
-                  <tr key={a.routeId}><td className="py-2 pr-3 text-white">{a.label}</td><td className="py-2 pr-3 text-right tabular-nums">{pct(a.share, 0)}</td><td className="py-2 pr-3 text-right tabular-nums">{naira(a.budgetNgn)}</td><td className="py-2 text-muted">{a.rationale}</td></tr>
+                  <tr key={a.routeId}><td className="py-2 pr-3 text-ink">{a.label}</td><td className="py-2 pr-3 text-right tabular-nums">{pct(a.share, 0)}</td><td className="py-2 pr-3 text-right tabular-nums">{naira(a.budgetNgn)}</td><td className="py-2 text-muted">{a.rationale}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -64,20 +64,20 @@ export default async function MediaPlan({ searchParams }: { searchParams: Promis
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <h3 className="font-semibold text-white">Is the budget big enough to learn from?</h3>
-              <p className="mt-2 text-sm text-zinc-300">{p.sampleSizeCheck.note}</p>
+              <h3 className="font-semibold text-ink">Is the budget big enough to learn from?</h3>
+              <p className="mt-2 text-sm text-body">{p.sampleSizeCheck.note}</p>
               <p className="mt-3 text-sm text-muted">{p.frequencyGuidance.note}</p>
             </Card>
             <Card>
-              <h3 className="font-semibold text-white">Watch out</h3>
+              <h3 className="font-semibold text-ink">Watch out</h3>
               <Bullets items={p.warnings} />
             </Card>
             <Card>
-              <h3 className="font-semibold text-white">What Craft does</h3>
+              <h3 className="font-semibold text-ink">What Craft does</h3>
               <Bullets items={p.whatCraftDoes} />
             </Card>
             <Card>
-              <h3 className="font-semibold text-white">What needs you</h3>
+              <h3 className="font-semibold text-ink">What needs you</h3>
               <Bullets items={p.whatNeedsAHuman} />
             </Card>
           </div>

@@ -94,7 +94,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
       </div>
     );
     return (
-      <Page title="Your business" lead="Everything you told us. Change any answer — new campaigns use the latest.">
+      <Page title="Business interview" lead="Everything you told us. Change any answer — new campaigns use the latest.">
         {suggested.length > 0 && <Notice>Craft found answers in your Meta ads for {suggested.length} question{suggested.length > 1 ? 's' : ''}. <Link href={`/interview?q=${suggested[0].key}`} className="underline">Check them</Link> — nothing is saved until you do.</Notice>}
         <Card>
           <dl className="divide-y divide-line">
@@ -104,7 +104,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
                   <dt className="text-sm text-muted">{x.ask}</dt>
                   <dd className="mt-0.5 whitespace-pre-wrap">{x.key in profile ? answerLabel(x, profile[x.key]) : suggestionMap.has(x.key) ? <span className="text-muted">Suggestion from your Meta ads: {answerLabel(x, suggestionMap.get(x.key)!.value)}</span> : <span className="text-muted">Not answered</span>}</dd>
                 </div>
-                <Link href={`/interview?q=${x.key}`} className="text-sm font-medium text-brand hover:underline">Change</Link>
+                <Link href={`/interview?q=${x.key}`} className="text-sm font-medium text-accent hover:underline">Change</Link>
               </div>
             ))}
           </dl>
@@ -119,7 +119,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
                     <dt className="text-sm text-muted">{f.question}</dt>
                     <dd className="mt-0.5 whitespace-pre-wrap">{f.answer ?? <span className="text-muted">{f.skipped ? 'Skipped' : 'Not answered'}</span>}</dd>
                   </div>
-                  <Link href={`/interview?followup=${f.id}&review=1`} className="text-sm font-medium text-brand hover:underline">Change</Link>
+                  <Link href={`/interview?followup=${f.id}&review=1`} className="text-sm font-medium text-accent hover:underline">Change</Link>
                 </div>
               ))}
             </dl>
@@ -145,16 +145,16 @@ export default async function Interview({ searchParams }: { searchParams: Promis
   const offerMeta = answered < 4 && connected !== 'meta' && (await connections().setup('meta')).ready
     && !(await connections().list(s.clientId)).some((c) => c.platform === 'meta');
   return (
-    <Page title="Your business">
+    <Page title="Business interview">
       <div className="h-1.5 overflow-hidden rounded-full bg-line" aria-label={`${answered} of ${questions.length} answered`}>
-        <div className="bg-gradient-brand h-full transition-all" style={{ width: `${Math.round((answered / questions.length) * 100)}%` }} />
+        <div className="h-full bg-ink transition-all" style={{ width: `${Math.round((answered / questions.length) * 100)}%` }} />
       </div>
       <ErrorFromQuery error={error} />
       {connected === 'meta' && <Notice tone="good">Meta connected. Craft is reading your recent ads: answers it can suggest will appear pre-filled as you go.</Notice>}
       {offerMeta && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-line p-4">
-          <p className="min-w-0 flex-1 text-sm text-zinc-300"><span className="font-medium text-white">Already advertise on Facebook or Instagram?</span> Connect your Meta account and Craft fills in what it can from your ads — you check each answer before it is saved. It changes nothing in your ad account.</p>
-          <a href="/api/connections/meta/start?return=interview" className="shrink-0 rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white hover:opacity-90">Connect Meta</a>
+          <p className="min-w-0 flex-1 text-sm text-body"><span className="font-medium text-ink">Already advertise on Facebook or Instagram?</span> Connect your Meta account and Craft fills in what it can from your ads — you check each answer before it is saved. It changes nothing in your ad account.</p>
+          <a href="/api/connections/meta/start?return=interview" className="shrink-0 rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-[#fff] hover:opacity-90">Connect Meta</a>
         </div>
       )}
       <Card>
@@ -164,7 +164,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
           <input type="hidden" name="next" value={nextQuestion ? `/interview?q=${nextQuestion.key}` : '/interview'} />
           <div>
             <p className="text-sm text-muted">Question {index + 1} of {questions.length}</p>
-            <h2 className="mt-1 text-xl font-semibold">{current.ask}</h2>
+            <h2 className="serif mt-1 text-[24px] leading-tight">{current.ask}</h2>
             {current.hint && <p className="mt-1 text-sm text-muted">{current.hint}</p>}
           </div>
           {suggestion && <Notice>Suggested from your Meta ads — check it, then save. <span className="text-muted">{suggestion.evidence}</span></Notice>}
@@ -172,7 +172,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
             <fieldset className="space-y-2">
               <legend className="mb-1 text-sm text-muted">Choose all that apply.</legend>
               {current.choices!.map((c) => (
-                <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
+                <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 has-[:checked]:border-ink has-[:checked]:bg-card has-[:checked]:ring-1 has-[:checked]:ring-ink">
                   <input type="checkbox" name="answer" value={c.value} defaultChecked={multiValues(value).includes(c.value)} className="accent-[var(--color-brand)]" />
                   <span>{c.label}</span>
                 </label>
@@ -182,7 +182,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
             <fieldset className="space-y-2">
               <legend className="sr-only">{current.ask}</legend>
               {current.choices!.map((c) => (
-                <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
+                <label key={c.value} className="flex cursor-pointer items-center gap-3 rounded-xl border border-line bg-paper px-4 py-3 has-[:checked]:border-ink has-[:checked]:bg-card has-[:checked]:ring-1 has-[:checked]:ring-ink">
                   <input type="radio" name="answer" value={c.value} defaultChecked={value === c.value} required className="accent-[var(--color-brand)]" />
                   <span>{c.label}</span>
                 </label>

@@ -33,7 +33,7 @@ export default async function AdminBookings({ searchParams }: { searchParams: Pr
 
       {b && (
         <Card>
-          <p className="mb-3 text-sm text-muted">Business: <span className="text-white">{owner!.business}</span></p>
+          <p className="mb-3 text-sm text-muted">Business: <span className="text-ink">{owner!.business}</span></p>
           <BookingView b={b} />
 
           {b.status === 'awaiting_funding' && (
@@ -48,7 +48,7 @@ export default async function AdminBookings({ searchParams }: { searchParams: Pr
             <form action={adminBookingReleaseAction} className="mt-5 grid gap-3 border-t border-line pt-4 md:grid-cols-3">
               <input type="hidden" name="booking_id" value={b.id} />
               <input type="hidden" name="milestone_id" value={next.id} />
-              <div className="md:col-span-3"><h3 className="font-semibold text-white">Release: {next.label} ({naira(next.amount_ngn)})</h3><p className="text-xs text-muted">{next.condition}</p></div>
+              <div className="md:col-span-3"><h3 className="font-semibold text-ink">Release: {next.label} ({naira(next.amount_ngn)})</h3><p className="text-xs text-muted">{next.condition}</p></div>
               {next.id === 'tag_live' ? (
                 <>
                   <Field label="Impressions your ad server counted"><input name="ad_server_impressions" required inputMode="numeric" className={small} /></Field>
@@ -81,7 +81,7 @@ export default async function AdminBookings({ searchParams }: { searchParams: Pr
           <ul className="divide-y divide-line">
             {list.map((x) => (
               <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <Link href={`/admin/bookings?booking=${x.id}`} className="text-white hover:text-brand-light">{x.business} · {x.domain} · {naira(Number(x.amount_ngn))} from {x.flight_start}</Link>
+                <Link href={`/admin/bookings?booking=${x.id}`} className="text-ink hover:text-accent">{x.business} · {x.domain} · {naira(Number(x.amount_ngn))} from {x.flight_start}</Link>
                 <span className="text-muted">{BOOKING_STATUS[x.status]?.[0] ?? x.status}</span>
               </li>
             ))}

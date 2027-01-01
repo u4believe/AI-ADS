@@ -52,33 +52,33 @@ export default async function Admin({ searchParams }: { searchParams: Promise<{ 
       </div>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Service levels</h2><p className="text-sm text-muted">Each service's indicators against its objectives: availability, speed, campaign steps, payments, events, pictures.</p></div>
-        <Link href="/admin/sli" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open service levels</Link>
+        <div><h2 className="font-semibold text-ink">Service levels</h2><p className="text-sm text-muted">Each service's indicators against its objectives: availability, speed, campaign steps, payments, events, pictures.</p></div>
+        <Link href="/admin/sli" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open service levels</Link>
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Usage</h2><p className="text-sm text-muted">The web app and the mobile app measured apart: active owners, pages and screens opened most, speed, and the businesses that come back most.</p></div>
-        <Link href="/admin/usage" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open usage</Link>
+        <div><h2 className="font-semibold text-ink">Usage</h2><p className="text-sm text-muted">The web app and the mobile app measured apart: active owners, pages and screens opened most, speed, and the businesses that come back most.</p></div>
+        <Link href="/admin/usage" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open usage</Link>
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Ad results</h2><p className="text-sm text-muted">Import Ads Manager exports from the ads creator, see benchmarks by business type, and fill in what is missing.</p></div>
-        <Link href="/admin/ad-results" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open ad results</Link>
+        <div><h2 className="font-semibold text-ink">Ad results</h2><p className="text-sm text-muted">Import Ads Manager exports from the ads creator, see benchmarks by business type, and fill in what is missing.</p></div>
+        <Link href="/admin/ad-results" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open ad results</Link>
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Ad library</h2><p className="text-sm text-muted">Save Nigerian ads from the Meta, TikTok and YouTube libraries, break them down, and turn what works into patterns.</p></div>
-        <Link href="/admin/ad-library" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open ad library</Link>
+        <div><h2 className="font-semibold text-ink">Ad library</h2><p className="text-sm text-muted">Save Nigerian ads from the Meta, TikTok and YouTube libraries, break them down, and turn what works into patterns.</p></div>
+        <Link href="/admin/ad-library" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open ad library</Link>
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Craft AI</h2><p className="text-sm text-muted">What the ads creator taught us, the training record, and how Craft’s own judge is doing in silent mode.</p></div>
-        <Link href="/admin/craft-ai" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open Craft AI</Link>
+        <div><h2 className="font-semibold text-ink">Craft AI</h2><p className="text-sm text-muted">What the ads creator taught us, the training record, and how Craft’s own judge is doing in silent mode.</p></div>
+        <Link href="/admin/craft-ai" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open Craft AI</Link>
       </Card>
 
       <Card className="flex flex-wrap items-center justify-between gap-3">
-        <div><h2 className="font-semibold text-white">Website bookings</h2><p className="text-sm text-muted">Direct bookings with websites: mark the money received, pay the website stage by stage against measured delivery, or refund.</p></div>
-        <Link href="/admin/bookings" className="rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Open bookings</Link>
+        <div><h2 className="font-semibold text-ink">Website bookings</h2><p className="text-sm text-muted">Direct bookings with websites: mark the money received, pay the website stage by stage against measured delivery, or refund.</p></div>
+        <Link href="/admin/bookings" className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Open bookings</Link>
       </Card>
 
       <h2 className="text-lg font-semibold">AI by model, last 30 days</h2>

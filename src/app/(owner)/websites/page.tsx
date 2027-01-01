@@ -64,8 +64,8 @@ export default async function Websites({ searchParams }: { searchParams: Promise
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div className="min-w-0">
                 <div className="font-mono text-xs uppercase tracking-wider text-faint">{r.domain} · checked {row!.created_at}</div>
-                <h2 className={`mt-1 font-display text-2xl font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-white'}`}>{verdictLabel}</h2>
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-zinc-300">{a.summary}</p>
+                <h2 className={`mt-1 font-display text-2xl font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-ink'}`}>{verdictLabel}</h2>
+                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-body">{a.summary}</p>
               </div>
               <div className="grid min-w-[180px] gap-2">
                 <Stat label="Quality score" value={`${a.qualityScore} / 100`} tone={a.qualityScore >= 60 ? 'good' : a.qualityScore < 45 ? 'bad' : undefined} />
@@ -79,34 +79,34 @@ export default async function Websites({ searchParams }: { searchParams: Promise
             const step = nextStep(a, r.domain);
             return (
               <div className="rounded-2xl border border-brand/40 bg-brand/10 p-5">
-                <p className="text-xs uppercase tracking-wider text-brand-light">What to do next</p>
-                <h3 className="mt-1 text-lg font-semibold text-white">{step.title}</h3>
-                <p className="mt-1 max-w-3xl text-sm text-zinc-300">{step.body}</p>
-                {step.action && <Link href={step.action.href} className="mt-3 inline-flex rounded-full bg-white px-5 py-2 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">{step.action.label}</Link>}
+                <p className="text-xs uppercase tracking-wider text-accent">What to do next</p>
+                <h3 className="mt-1 text-lg font-semibold text-ink">{step.title}</h3>
+                <p className="mt-1 max-w-3xl text-sm text-body">{step.body}</p>
+                {step.action && <Link href={step.action.href} className="mt-3 inline-flex rounded-xl bg-ink px-5 py-2 text-sm font-semibold text-on-ink hover:opacity-90">{step.action.label}</Link>}
               </div>
             );
           })()}
 
           <div className="grid gap-4 md:grid-cols-2">
             <Card>
-              <h3 className="font-semibold text-white">Warning signs</h3>
-              {a.redFlags.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-300">{a.redFlags.map((f: string) => <li key={f}>{f}</li>)}</ul> : <p className="mt-2 text-sm text-muted">None found.</p>}
+              <h3 className="font-semibold text-ink">Warning signs</h3>
+              {a.redFlags.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-body">{a.redFlags.map((f: string) => <li key={f}>{f}</li>)}</ul> : <p className="mt-2 text-sm text-muted">None found.</p>}
             </Card>
             <Card>
-              <h3 className="font-semibold text-white">Good signs</h3>
-              {a.positives.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-300">{a.positives.map((f: string) => <li key={f}>{f}</li>)}</ul> : <p className="mt-2 text-sm text-muted">None found.</p>}
+              <h3 className="font-semibold text-ink">Good signs</h3>
+              {a.positives.length ? <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-body">{a.positives.map((f: string) => <li key={f}>{f}</li>)}</ul> : <p className="mt-2 text-sm text-muted">None found.</p>}
             </Card>
           </div>
 
           <Card className="overflow-x-auto">
-            <h3 className="font-semibold text-white">Ways to buy it</h3>
+            <h3 className="font-semibold text-ink">Ways to buy it</h3>
             <p className="text-sm text-muted">Only the ways this site accepts, from its own ads.txt and pages. Safest first.</p>
             <table className="mt-3 w-full min-w-[880px] text-left text-sm">
               <thead className="text-xs uppercase text-muted"><tr><th className="py-2 pr-3 font-medium">Route</th><th className="py-2 pr-3 font-medium">You pay</th><th className="py-2 pr-3 font-medium">Price</th><th className="py-2 pr-3 font-medium">Minimum</th><th className="py-2 pr-3 font-medium">Live in</th><th className="py-2 font-medium">Fraud exposure</th></tr></thead>
               <tbody className="divide-y divide-line">
                 {a.availableRoutes.length === 0 && <tr><td colSpan={6} className="py-3 text-muted">This site accepts no way of buying its space that Craft can find.</td></tr>}
                 {a.availableRoutes.map((x: any) => (
-                  <tr key={x.id}><td className="py-2 pr-3 text-white">{x.label}<div className="text-xs text-zinc-300">{ROUTE_PLAIN[x.id] ?? x.notes}</div></td><td className="py-2 pr-3 text-zinc-300">{payTo(x, config.escrowEnabled)}</td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
+                  <tr key={x.id}><td className="py-2 pr-3 text-ink">{x.label}<div className="text-xs text-body">{ROUTE_PLAIN[x.id] ?? x.notes}</div></td><td className="py-2 pr-3 text-body">{payTo(x, config.escrowEnabled)}</td><td className="py-2 pr-3">{x.pricing}</td><td className="py-2 pr-3 text-muted">{x.minimum}</td><td className="py-2 pr-3 text-muted">{x.timeToLive}</td><td className="py-2 text-muted">{x.fraudExposure}</td></tr>
                 ))}
               </tbody>
             </table>
@@ -121,36 +121,36 @@ export default async function Websites({ searchParams }: { searchParams: Promise
             const msg = publisherMessage({ domain: r.domain, businessName: profile.business_name ?? 'my business', whatTheySell: profile.what_they_sell ?? '' });
             return (
               <Card>
-                <h3 className="font-semibold text-white">Message the website</h3>
+                <h3 className="font-semibold text-ink">Message the website</h3>
                 <p className="mt-1 text-sm text-muted">Send this to the contact on their “advertise” or “contact” page. Their answers are exactly what to record under “What you found out” below.</p>
                 <div className="mt-3 grid gap-3 md:grid-cols-2">
-                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">WhatsApp <CopyButton text={msg.whatsapp} /></div><p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{msg.whatsapp}</p></div>
-                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">Email <span className="flex gap-2"><CopyButton text={`${msg.subject}\n\n${msg.email}`} /><a href={`mailto:?subject=${encodeURIComponent(msg.subject)}&body=${encodeURIComponent(msg.email)}`} className="normal-case text-brand hover:underline">Open in email</a></span></div><p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{msg.email}</p></div>
+                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">WhatsApp <CopyButton text={msg.whatsapp} /></div><p className="mt-2 whitespace-pre-wrap text-sm text-body">{msg.whatsapp}</p></div>
+                  <div className="rounded-xl border border-line p-3"><div className="flex items-center justify-between text-xs uppercase tracking-wider text-faint">Email <span className="flex gap-2"><CopyButton text={`${msg.subject}\n\n${msg.email}`} /><a href={`mailto:?subject=${encodeURIComponent(msg.subject)}&body=${encodeURIComponent(msg.email)}`} className="normal-case text-accent hover:underline">Open in email</a></span></div><p className="mt-2 whitespace-pre-wrap text-sm text-body">{msg.email}</p></div>
                 </div>
               </Card>
             );
           })()}
 
-          <details className="rounded-2xl border border-line p-4 text-sm"><summary className="cursor-pointer text-white">Words on this page, explained</summary>
-            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{GLOSSARY.map(([w, m]) => <div key={w}><dt className="font-medium text-white">{w}</dt><dd className="text-muted">{m}</dd></div>)}</dl>
+          <details className="rounded-2xl border border-line p-4 text-sm"><summary className="cursor-pointer text-ink">Words on this page, explained</summary>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-2">{GLOSSARY.map(([w, m]) => <div key={w}><dt className="font-medium text-ink">{w}</dt><dd className="text-muted">{m}</dd></div>)}</dl>
           </details>
 
           {a.openQuestions.length > 0 && (
             <Card>
-              <h3 className="font-semibold text-white">Still to find out</h3>
-              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-zinc-300">{a.openQuestions.map((q: string) => <li key={q}>{q.replace(/ with site_record_manual_checks\.?/, ' below.')}</li>)}</ul>
+              <h3 className="font-semibold text-ink">Still to find out</h3>
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-body">{a.openQuestions.map((q: string) => <li key={q}>{q.replace(/ with site_record_manual_checks\.?/, ' below.')}</li>)}</ul>
             </Card>
           )}
 
           <Card>
-            <h3 className="font-semibold text-white">Checklist</h3>
+            <h3 className="font-semibold text-ink">Checklist</h3>
             {(['before_payment', 'before_flight', 'during_and_after'] as const).map((phase) => (
               <div key={phase} className="mt-4">
                 <div className="text-xs uppercase tracking-wider text-faint">{PHASE[phase]}</div>
                 <ul className="mt-2 divide-y divide-line">
                   {r.checklist.filter((c: any) => c.phase === phase).map((c: any) => (
                     <li key={c.id} className="flex flex-wrap items-start justify-between gap-3 py-2 text-sm">
-                      <div className="min-w-0"><span className="text-white">{c.label}</span>{c.blocking && c.phase === 'before_payment' && <span className="ml-2 text-xs text-warn">needed before paying</span>}<div className="text-xs text-muted">{String(c.detail).replace(/Then call site_record_manual_checks[^.]*\./, 'Then record it in “What you found out” below.').replace(/Generate with creative_brief_build[^.]*\.?/, 'Craft writes this for you under “Creative brief”.').replace(/Generate with tracking_plan_build[^.]*\.?/, 'Craft makes these under “Tracking”.').replace(/Run campaign_audit weekly\./, 'Run the “Weekly check” every week.').replace(/campaign_audit selects the family\./, 'Craft picks the right benchmark.')}</div></div>
+                      <div className="min-w-0"><span className="text-ink">{c.label}</span>{c.blocking && c.phase === 'before_payment' && <span className="ml-2 text-xs text-warn">needed before paying</span>}<div className="text-xs text-muted">{String(c.detail).replace(/Then call site_record_manual_checks[^.]*\./, 'Then record it in “What you found out” below.').replace(/Generate with creative_brief_build[^.]*\.?/, 'Craft writes this for you under “Creative brief”.').replace(/Generate with tracking_plan_build[^.]*\.?/, 'Craft makes these under “Tracking”.').replace(/Run campaign_audit weekly\./, 'Run the “Weekly check” every week.').replace(/campaign_audit selects the family\./, 'Craft picks the right benchmark.')}</div></div>
                       <div className="flex shrink-0 items-center gap-2"><span className="text-xs text-muted">{WHO[c.owner] ?? c.owner}</span><Pill tone={STATUS[c.status]?.[0] ?? 'neutral'}>{STATUS[c.status]?.[1] ?? c.status}</Pill></div>
                     </li>
                   ))}
@@ -160,7 +160,7 @@ export default async function Websites({ searchParams }: { searchParams: Promise
           </Card>
 
           <Card>
-            <h3 className="font-semibold text-white">What you found out</h3>
+            <h3 className="font-semibold text-ink">What you found out</h3>
             <p className="mt-1 text-sm text-muted">The things only a person can check. Record only what you actually saw: they decide whether Craft will hold money for a direct booking with this site.</p>
             <form action={websiteChecksAction} className="mt-4 grid gap-3 md:grid-cols-2">
               <input type="hidden" name="site" value={r.domain} />
@@ -192,18 +192,18 @@ export default async function Websites({ searchParams }: { searchParams: Promise
           </Card>
 
           <details className="text-sm"><summary className="cursor-pointer text-muted">How the score was worked out</summary>
-            <ul className="mt-2 space-y-1">{a.scoreFactors.map((f: any, i: number) => <li key={i} className="text-zinc-300"><span className={f.delta >= 0 ? 'text-good' : 'text-bad'}>{f.delta >= 0 ? '+' : ''}{f.delta}</span> {f.factor}: <span className="text-muted">{f.detail}</span></li>)}</ul>
+            <ul className="mt-2 space-y-1">{a.scoreFactors.map((f: any, i: number) => <li key={i} className="text-body"><span className={f.delta >= 0 ? 'text-good' : 'text-bad'}>{f.delta >= 0 ? '+' : ''}{f.delta}</span> {f.factor}: <span className="text-muted">{f.detail}</span></li>)}</ul>
           </details>
         </>
       )}
 
       {recent.length > 0 && (
         <Card>
-          <h3 className="font-semibold text-white">Sites you’ve checked</h3>
+          <h3 className="font-semibold text-ink">Sites you’ve checked</h3>
           <ul className="mt-2 divide-y divide-line">
             {recent.map((x) => (
               <li key={x.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <Link href={`/websites?report=${x.id}`} className="text-white hover:text-brand-light">{x.domain}</Link>
+                <Link href={`/websites?report=${x.id}`} className="text-ink hover:text-accent">{x.domain}</Link>
                 <span className="text-muted">{VERDICT[x.verdict]?.[0] ?? x.verdict} · {x.quality_score}/100 · {x.day}</span>
               </li>
             ))}

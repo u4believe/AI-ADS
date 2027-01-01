@@ -78,7 +78,7 @@ goes on connections too. Paystack's webhook and the ad platforms' redirect addre
 2. Add the three `_URL` settings and `REDIS_URL` to `web` and `worker` **together**, and deploy both. The worker's log
    should say `billing is the service at …` and `events through Redis`.
 3. Deploy `mobile`, open `https://<its address>/health`, then set `MOBILE_API_URL` on `web`.
-4. Point the Android app at the mobile service's address (`-Pcraft.apiBase=`) and rebuild it. An app built for the
+4. Point the Android app at the mobile service's address (`-Pcraft.apiBase=`), and at the website (`-Pcraft.webBase=`), and rebuild it. An app built for the
    website's address stops working once step 3 is done.
 5. Remove `PAYSTACK_SECRET_KEY` and `AIADS_TOKEN_KEY` from web and worker.
 

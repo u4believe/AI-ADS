@@ -66,7 +66,7 @@ export default async function CraftAiPage() {
           <details className="mt-3 text-sm"><summary className="cursor-pointer">{names.length} names removed</summary>
             <ul className="mt-2 flex flex-wrap gap-2">{names.map((n) => (
               <li key={n.name}><form action={adminClientDetailsAction} className="flex items-center gap-1 rounded-full border border-line px-3 py-1">
-                <input type="hidden" name="remove" value={n.name} />{n.name}<button type="submit" className="text-muted hover:text-white" aria-label={`Stop removing ${n.name}`}>×</button>
+                <input type="hidden" name="remove" value={n.name} />{n.name}<button type="submit" className="text-muted hover:text-ink" aria-label={`Stop removing ${n.name}`}>×</button>
               </form></li>
             ))}</ul>
           </details>

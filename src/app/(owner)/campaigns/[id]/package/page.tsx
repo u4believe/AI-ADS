@@ -33,7 +33,7 @@ export default async function PackagePage({ params }: { params: Promise<{ id: st
     <Page title="Your campaign package" width="max-w-4xl"
       lead="Everything you need to publish, in one place. Every block has a copy button for pasting straight into each platform's ads manager.">
       <div className="flex flex-wrap gap-3">
-        <a href={`/api/campaigns/${id}/pdf`} className="inline-flex items-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200">Download PDF</a>
+        <a href={`/api/campaigns/${id}/pdf`} className="inline-flex items-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90">Download PDF</a>
         <ButtonLink href={`/campaigns/${id}/studio`} variant="secondary">Make pictures and videos</ButtonLink>
         <ButtonLink href={`/campaigns/${id}/publish`} variant="secondary">Publish to your ad account</ButtonLink>
         <ButtonLink href="/ad-account" variant="secondary">Set up your ad account</ButtonLink>

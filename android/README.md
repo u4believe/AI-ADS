@@ -26,6 +26,7 @@ Install the debug build on a phone with USB debugging on: `adb install app/build
 | Setting | What it is |
 | --- | --- |
 | `craft.apiBase` | The mobile API: the mobile service's address once it runs on its own (`npm run mobile-api`, see `docs/teams.md`), or the web app's address in one-process mode. `http://10.0.2.2:3000` reaches `npm run dev` on your computer from the Android emulator. For a real phone use your live address (`https://…`); release builds only allow HTTPS. |
+| `craft.webBase` | The website's address, for the links that open the website. Only needed once the mobile API has an address of its own; otherwise `craft.apiBase` is used. |
 | `craft.firebase.appId`, `apiKey`, `projectId`, `senderId` | Push notifications. Create a Firebase project, add an Android app with package `ng.craft.app`, and copy the values from Project settings → Your apps. Left empty, the app works without notifications. |
 
 The server also needs `FIREBASE_SERVICE_ACCOUNT_JSON` (Project settings → Service accounts → Generate new private key)

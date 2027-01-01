@@ -1,46 +1,69 @@
 @import "tailwindcss";
 
-/* The Craft look: dark zinc surfaces, a pink → rose → orange accent, Geist for text, Plus Jakarta Sans for headings. */
+/*
+ * The Craft look, from the web and mobile prototype (January 2027): white editorial pages, black actions, coral marks,
+ * butter for "needs you", sage for profit, brick for loss. Newsreader for headings, Plus Jakarta Sans for everything else.
+ * Every colour has a light and a dark value, so screens use these names and never a fixed colour.
+ */
 @theme {
-  --color-ink: #f4f4f5;
+  --color-page: #ffffff;
+  --color-paper: #f8f8f7;
+  --color-card: #ffffff;
+  --color-raised: #efeeea;
+  --color-ink: #0a0a0a;
+  --color-on-ink: #ffffff;
+  --color-body: #374151;
+  --color-muted: #646b78;
+  --color-faint: #646b78;
+  --color-line: #e5e7eb;
+  --color-line-strong: #cbd5e1;
+  --color-brand: #f47a6d;
+  --color-brand-soft: #fff1ef;
+  --color-accent: #b8402f;
+  --color-butter: #ffe380;
+  --color-butter-ink: #1a1608;
+  --color-good: #217253;
+  --color-good-soft: #ecf7f2;
+  --color-warn: #7a5600;
+  --color-warn-soft: #fff8dc;
+  --color-bad: #b83a2d;
+  --color-bad-soft: #fdeeee;
+  --color-cost: #cbd5e1;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Newsreader", Georgia, "Times New Roman", serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+[data-theme="dark"] {
+  --color-page: #0e0e10;
+  --color-paper: #17171a;
+  --color-card: #151518;
+  --color-raised: #232328;
+  --color-ink: #f5f5f4;
+  --color-on-ink: #0e0e10;
+  --color-body: #d4d4d8;
   --color-muted: #a1a1aa;
-  --color-faint: #71717a;
-  --color-line: #27272a;
+  --color-faint: #a1a1aa;
+  --color-line: #2a2a2f;
   --color-line-strong: #3f3f46;
-  --color-paper: #131315;
-  --color-card: #18181b;
-  --color-raised: #27272a;
-  --color-brand: #ec4899;
-  --color-brand-dark: #db2777;
-  --color-brand-light: #f472b6;
-  --color-brand-soft: rgba(236, 72, 153, 0.12);
-  --color-rose: #f43f5e;
-  --color-sun: #fb923c;
-  --color-good: #34d399;
-  --color-good-soft: rgba(16, 185, 129, 0.12);
-  --color-warn: #fbbf24;
-  --color-warn-soft: rgba(251, 191, 36, 0.1);
-  --color-bad: #f87171;
-  --color-bad-soft: rgba(248, 113, 113, 0.1);
-  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Plus Jakarta Sans", "Geist", ui-sans-serif, sans-serif;
-  --font-mono: "Geist Mono", ui-monospace, monospace;
+  --color-brand-soft: rgba(244, 122, 109, 0.14);
+  --color-accent: #f47a6d;
+  --color-good: #4db88f;
+  --color-good-soft: rgba(63, 163, 125, 0.15);
+  --color-warn: #ffe380;
+  --color-warn-soft: #2a2410;
+  --color-bad: #f0796c;
+  --color-bad-soft: rgba(223, 90, 76, 0.16);
+  --color-cost: #52525b;
 }
 
-html { scroll-behavior: smooth; color-scheme: dark; }
-body { background: var(--color-paper); color: var(--color-ink); font-family: var(--font-sans); }
-h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
-::selection { background: rgba(236, 72, 153, 0.3); }
+html { scroll-behavior: smooth; color-scheme: light; }
+html[data-theme="dark"] { color-scheme: dark; }
+body { background: var(--color-page); color: var(--color-ink); font-family: var(--font-sans); }
+h1, h2, h3 { letter-spacing: -0.01em; }
+h1, .serif { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.02em; }
+::selection { background: rgba(244, 122, 109, 0.3); }
 
-.text-gradient {
-  background: linear-gradient(95deg, var(--color-brand), var(--color-rose) 48%, var(--color-sun));
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-}
-.bg-gradient-brand { background: linear-gradient(90deg, var(--color-brand), var(--color-sun)); }
-.dot-grid { background-image: radial-gradient(#2c2c31 1px, transparent 1px); background-size: 32px 32px; }
 
 @keyframes crPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 .animate-soft-pulse { animation: crPulse 1.6s ease-in-out infinite; }

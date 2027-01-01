@@ -1,66 +1,82 @@
 import Link from 'next/link';
 import { missingRequired } from '../../../core/interview.ts';
-import { latestJob } from '../../../core/pipeline/jobs.ts';
+import { connections } from '../../../core/services.ts';
 import { usageFor } from '../../../core/usage.ts';
-import { ButtonLink, Card, Notice, Page, Pill, Stat } from '../../../web/components/ui.tsx';
-import { asOwnerOk, db, requireOwner, usd } from '../../../web/server.ts';
+import { CampaignList, TURN } from '../../../web/components/campaigns.tsx';
+import { ButtonLink, Card, Featured, Notice, Page, Pill, Stat, Stepper, stepOf } from '../../../web/components/ui.tsx';
+import { asOwnerOk, campaignsOf, db, naira, requireOwner, usd } from '../../../web/server.ts';
 
-const STAGE_LABEL: Record<string, string> = {
-  offers: 'Writing offers', offer_approval: 'Choose an offer', angles: 'Writing angles', angle_approval: 'Choose three angles',
-  hooks: 'Writing hooks', critic: 'Scoring hooks', selection: 'Star your hooks', copy_and_briefs: 'Writing ads', tracking_plan: 'Writing tracking plan', complete: 'Package ready',
+const greeting = () => {
+  const h = Number(new Intl.DateTimeFormat('en-GB', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Lagos' }).format(new Date()));
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 };
 
 export default async function Dashboard() {
   const s = await requireOwner();
-  const d = await db();
-  const [{ profile }, usage, campaigns] = await Promise.all([
-    asOwnerOk(s, 'get_business_profile'),
-    usageFor(d, s.clientId),
-    d.all<{ id: string; goal: string | null; created_at: Date }>('SELECT id, goal, created_at FROM campaigns WHERE client_id = ? ORDER BY created_at DESC', [s.clientId]),
+  const [{ profile }, usage, rows, conns, ads] = await Promise.all([
+    asOwnerOk(s, 'get_business_profile'), usageFor(await db(), s.clientId), campaignsOf(s),
+    // Home still opens if the connections service is down; the ad figures just show a dash.
+    connections().list(s.clientId).catch(() => []), connections().results(s.clientId).catch(() => []),
   ]);
-  const rows = await Promise.all(campaigns.map(async (c) => ({ ...c, state: await asOwnerOk(s, 'get_campaign', { campaign_id: c.id }), job: await latestJob(d, c.id) })));
-  const interviewLeft = missingRequired(profile).length;
+  const left = missingRequired(profile).length;
+  const m = left === 0 ? await asOwnerOk(s, 'get_margin_check') : null;
+  const active = rows.find((c) => c.stage !== 'complete');
+  const waiting = rows.find((c) => c.needsOwner);
+  // Naira accounts only: spend in different currencies cannot be added together.
+  const inNaira = new Set(conns.filter((c) => c.account_id && c.currency === 'NGN').map((c) => c.platform));
+  const spend = inNaira.size ? ads.filter((a) => inNaira.has(a.platform)).reduce((n, a) => n + a.spend_micro, 0) / 1e6 : null;
+  const health = !m ? null : m.margin_ngn <= 0 ? (['bad', 'Loss'] as const) : m.warning ? (['warn', 'Tight'] as const) : (['good', 'Healthy'] as const);
 
   return (
-    <Page title={profile.business_name ? `${profile.business_name}` : 'Welcome'} width="max-w-5xl">
-      {!usage.active && <Notice tone="warn">You don&apos;t have an active plan yet. <Link href="/plan" className="font-medium underline">Choose a plan</Link> to have campaigns written.</Notice>}
-      {interviewLeft > 0 && (
+    <Page kicker={profile.business_name ?? 'Welcome'} title={greeting()} width="max-w-5xl"
+      action={left === 0 && usage.active ? <ButtonLink href="/margin" variant="secondary">New campaign</ButtonLink> : undefined}>
+      {!usage.active && <Notice tone="warn">You don&apos;t have an active plan yet. <Link href="/plan" className="font-semibold underline">Choose a plan</Link> to have campaigns written.</Notice>}
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Stat label="You keep per sale" value={m ? naira(m.margin_ngn) : '—'} tone={m ? (m.margin_ngn > 0 ? 'good' : 'bad') : undefined} />
+        <Stat label="Ad spend, 30 days" value={spend === null ? '—' : naira(spend)} />
+        <Stat label="Campaign step" value={active ? `${Math.min(stepOf(active.stage) + 1, 4)} of 4` : '—'} />
+        <Stat label="Margin" value={health ? <Pill tone={health[0]}>{health[1]}</Pill> : '—'} />
+      </div>
+
+      {left > 0 ? (
+        <Featured>
+          <p className="text-[11px] font-bold tracking-[0.08em] uppercase">Start here</p>
+          <h2 className="serif mt-2 text-[24px] leading-tight">Tell Craft about your business</h2>
+          <p className="mt-1.5 text-sm">{left} question{left > 1 ? 's' : ''} left before your first campaign. Type or speak your answers, and stop whenever you like.</p>
+          <ButtonLink href="/interview" className="mt-4">Continue the interview</ButtonLink>
+        </Featured>
+      ) : waiting ? (
+        <Featured>
+          <p className="text-[11px] font-bold tracking-[0.08em] uppercase">{waiting.failed ? 'Needs your attention' : 'Needs your approval'}</p>
+          <h2 className="serif mt-2 text-[24px] leading-tight">{waiting.failed ? 'A step could not be finished' : TURN[waiting.stage]}</h2>
+          <p className="mt-1.5 text-sm">{waiting.goal || 'Your campaign'} · {waiting.failed ? 'Open it to try again.' : 'Craft drafts the options, but only you can approve one.'}</p>
+          <ButtonLink href={waiting.href} className="mt-4">{waiting.failed ? 'Open campaign' : 'Choose now'}</ButtonLink>
+        </Featured>
+      ) : rows.length === 0 && (
+        <Featured>
+          <p className="text-[11px] font-bold tracking-[0.08em] uppercase">You&apos;re ready</p>
+          <h2 className="serif mt-2 text-[24px] leading-tight">Start your first campaign</h2>
+          <p className="mt-1.5 text-sm">See what one sale is worth to you, then Craft writes three offers.</p>
+          <ButtonLink href="/margin" className="mt-4">Check my margin</ButtonLink>
+        </Featured>
+      )}
+
+      {active && (
         <Card>
-          <h2 className="font-semibold">Tell us about your business</h2>
-          <p className="mt-1 text-sm text-muted">{interviewLeft} questions left. Answer by typing or by voice; you can stop and come back.</p>
-          <div className="mt-4"><ButtonLink href="/interview">Continue the interview</ButtonLink></div>
+          <div className="mb-3 flex items-center justify-between gap-3"><h2 className="text-sm font-bold">{active.goal || 'Current campaign'}</h2><Link href={active.href} className="shrink-0 text-sm font-semibold text-accent hover:underline">Open</Link></div>
+          <Stepper step={stepOf(active.stage)} />
         </Card>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Plan" value={usage.plan ? `${usage.plan[0].toUpperCase()}${usage.plan.slice(1)}${usage.active ? '' : ` (${usage.status})`}` : 'None'} />
-        <Stat label="Renews" value={usage.period_end ? new Date(usage.period_end).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }) : '—'} />
-        <Stat label="AI allowance left" value={usage.plan ? `${Math.round((usage.ai_left_usd_micro / Math.max(1, usage.ai_cap_usd_micro)) * 100)}%` : '—'} tone={usage.plan && usage.ai_left_usd_micro <= 0 ? 'bad' : undefined} />
-      </div>
-
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Campaigns</h2>
-        {interviewLeft === 0 && usage.active && <ButtonLink href="/margin">New campaign</ButtonLink>}
-      </div>
-      {rows.length === 0 ? (
-        <Card><p className="text-sm text-muted">No campaigns yet. When your interview is done and your plan is active, start one from the margin check.</p></Card>
-      ) : (
-        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card">
-          {rows.map((c) => (
-            <li key={c.id}>
-              <Link href={c.state.stage === 'complete' ? `/campaigns/${c.id}/package` : `/campaigns/${c.id}`} className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-paper">
-                <div>
-                  <div className="font-medium">{c.goal || 'Campaign'}</div>
-                  <div className="text-sm text-muted">Started {new Date(c.created_at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
-                </div>
-                {c.job?.status === 'failed' ? <Pill tone="warn">Needs attention</Pill>
-                  : <Pill tone={c.state.stage === 'complete' ? 'brand' : 'neutral'}>{STAGE_LABEL[c.state.stage] ?? c.state.stage}</Pill>}
-              </Link>
-            </li>
-          ))}
-        </ul>
+      {rows.length > 0 && (
+        <section>
+          <div className="mb-2 flex items-center justify-between"><h2 className="font-bold">Your campaigns</h2>{rows.length > 3 && <Link href="/campaigns" className="text-sm font-semibold text-accent hover:underline">See all {rows.length}</Link>}</div>
+          <CampaignList rows={rows.slice(0, 3)} />
+        </section>
       )}
-      {s.isAdmin && <p className="text-xs text-muted">AI spend this period: {usd(usage.ai_used_usd_micro)} of {usd(usage.ai_cap_usd_micro)}</p>}
+      <p className="pt-2 text-center text-xs text-muted">Craft never moves your ad money. You pay Meta, TikTok and Google directly.</p>
+      {s.isAdmin && <p className="text-center text-xs text-muted">AI spend this period: {usd(usage.ai_used_usd_micro)} of {usd(usage.ai_cap_usd_micro)}</p>}
     </Page>
   );
 }

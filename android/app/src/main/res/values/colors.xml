@@ -1,5 +1,4 @@
 <resources>
-    <color name="paper">#FF131315</color>
-    <color name="brand">#FFEC4899</color>
-    <color name="sun">#FFFB923C</color>
+    <color name="page">#FFFFFFFF</color>
+    <color name="butter">#FFFFE380</color>
 </resources>

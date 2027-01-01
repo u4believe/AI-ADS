@@ -20,6 +20,9 @@ export interface ConnectionInfo {
 }
 export interface AdResultRow { platform: ConnPlatform; ad_id: string; ad_name: string | null; spend_micro: number; impressions: number; clicks: number; results: number }
 
+/** One platform's totals on one day, in the ad account's own currency. */
+export interface DayRow { platform: ConnPlatform; day: string; spend_micro: number; results: number }
+
 export interface ConnectionsApi {
   setup(platform: ConnPlatform): Promise<{ ready: boolean; missing: string[] }>;
   start(clientId: string, platform: ConnPlatform, returnTo?: string | null): Promise<string>;
@@ -27,6 +30,8 @@ export interface ConnectionsApi {
   list(clientId: string): Promise<ConnectionInfo[]>;
   /** Each ad's results over the last 30 days. */
   results(clientId: string): Promise<AdResultRow[]>;
+  /** Spend and results per day over the last 30 days. */
+  daily(clientId: string): Promise<DayRow[]>;
   choose(clientId: string, platform: ConnPlatform, accountId: string): Promise<void>;
   sync(clientId: string, platform: ConnPlatform): Promise<{ rows: number }>;
   disconnect(clientId: string, platform: ConnPlatform): Promise<void>;
@@ -64,6 +69,13 @@ export class LocalConnections implements ConnectionsApi {
         WHERE r.client_id = ? AND r.day > current_date - 30 GROUP BY r.platform, r.ad_id ORDER BY SUM(r.spend_micro) DESC LIMIT 200`, [clientId]);
     return rows.map((r) => ({ ...r, spend_micro: Number(r.spend_micro), impressions: Number(r.impressions), clicks: Number(r.clicks), results: Number(r.results) }));
   }
+  async daily(clientId: string) {
+    const rows = await this.db.all<DayRow>(
+      `SELECT r.platform, to_char(r.day, 'YYYY-MM-DD') AS day, SUM(r.spend_micro)::bigint AS spend_micro, SUM(r.results)::float AS results
+         FROM connected_ad_results r JOIN ad_connections c ON c.client_id = r.client_id AND c.platform = r.platform AND c.account_id = r.account_id
+        WHERE r.client_id = ? AND r.day > current_date - 30 GROUP BY r.platform, r.day ORDER BY r.day`, [clientId]);
+    return rows.map((r) => ({ ...r, spend_micro: Number(r.spend_micro), results: Number(r.results) }));
+  }
   choose(clientId: string, platform: ConnPlatform, accountId: string) { return plain(() => chooseAccount(this.db, clientId, platform, accountId)); }
   sync(clientId: string, platform: ConnPlatform) { return plain(() => syncConnection(this.db, clientId, platform)); }
   disconnect(clientId: string, platform: ConnPlatform) { return disconnect(this.db, clientId, platform); }
@@ -88,6 +100,7 @@ export class HttpConnections implements ConnectionsApi {
   finish(clientId: string, platform: ConnPlatform, state: string, code: string) { return this.call<{ accounts: AdAccount[]; returnTo: string | null; accountChosen: boolean }>('POST', '/finish', { clientId, platform, state, code }); }
   async list(clientId: string) { return (await this.call<{ connections: ConnectionInfo[] }>('POST', '/list', { clientId })).connections; }
   async results(clientId: string) { return (await this.call<{ rows: AdResultRow[] }>('POST', '/results', { clientId })).rows; }
+  async daily(clientId: string) { return (await this.call<{ rows: DayRow[] }>('POST', '/daily', { clientId })).rows; }
   async choose(clientId: string, platform: ConnPlatform, accountId: string) { await this.call('POST', '/choose', { clientId, platform, accountId }); }
   sync(clientId: string, platform: ConnPlatform) { return this.call<{ rows: number }>('POST', '/sync', { clientId, platform }); }
   async disconnect(clientId: string, platform: ConnPlatform) { await this.call('POST', '/disconnect', { clientId, platform }); }

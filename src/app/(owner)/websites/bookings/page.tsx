@@ -38,12 +38,12 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
       {current && (
         <Card>
           <BookingView b={current} />
-          {current.status === 'awaiting_funding' && <p className="mt-4 text-sm text-zinc-300">Next: pay {naira(current.amount_ngn)} through the payment link Craft sends you. Once the payment is confirmed the money is held, and the website can start.</p>}
+          {current.status === 'awaiting_funding' && <p className="mt-4 text-sm text-body">Next: pay {naira(current.amount_ngn)} through the payment link Craft sends you. Once the payment is confirmed the money is held, and the website can start.</p>}
         </Card>
       )}
 
       <Card>
-        <h3 className="font-semibold text-white">New booking</h3>
+        <h3 className="font-semibold text-ink">New booking</h3>
         <p className="mt-1 text-sm text-muted">Craft checks the site’s latest report (from the last 30 days) and what you recorded about it. On a first booking with a website it keeps it to ₦50,000 and 7 days. If a rule fails, the booking is blocked and you are told why.</p>
         <form action={websiteBookAction} className="mt-4 grid gap-3 md:grid-cols-3">
           <div className="md:col-span-2">
@@ -68,11 +68,11 @@ export default async function Bookings({ searchParams }: { searchParams: Promise
 
       {list.length > 0 && (
         <Card>
-          <h3 className="font-semibold text-white">Your bookings</h3>
+          <h3 className="font-semibold text-ink">Your bookings</h3>
           <ul className="mt-2 divide-y divide-line">
             {list.map((x: any) => (
               <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
-                <Link href={`/websites/bookings?booking=${x.id}`} className="text-white hover:text-brand-light">{x.domain} · {naira(Number(x.amount_ngn))} from {x.flight_start}</Link>
+                <Link href={`/websites/bookings?booking=${x.id}`} className="text-ink hover:text-accent">{x.domain} · {naira(Number(x.amount_ngn))} from {x.flight_start}</Link>
                 <span className="text-muted">{BOOKING_STATUS[x.status]?.[0] ?? x.status}</span>
               </li>
             ))}

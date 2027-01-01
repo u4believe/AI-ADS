@@ -1,8 +1,9 @@
 import { redirect } from 'next/navigation';
 import { latestJob } from '../../../../core/pipeline/jobs.ts';
+import { shownStage } from '../../../../core/pipeline/step.ts';
 import { approveAnglesAction, approveOfferAction, retryStageAction, starHookAction, writeAdsAction } from '../../../../web/actions.ts';
 import { AutoRefresh, ChooseThree } from '../../../../web/components/client.tsx';
-import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
+import { Button, Card, ErrorFromQuery, inputClass, Notice, Page, Pill, Stepper, stepOf } from '../../../../web/components/ui.tsx';
 import { asOwner, db, naira, requireOwner } from '../../../../web/server.ts';
 
 const WRITING: Record<string, [string, string]> = {
@@ -22,12 +23,15 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   const c = (out as { result: any }).result;
   if (c.stage === 'complete') redirect(`/campaigns/${id}/package`);
   const job = await latestJob(await db(), id);
+  c.stage = shownStage(c.stage, job);
+  const steps = <Stepper step={stepOf(c.stage)} />;
   const busy = job && (job.status === 'queued' || job.status === 'running');
 
   if (busy || (job?.status === 'done' && ['offers', 'angles', 'hooks', 'critic', 'copy_and_briefs', 'tracking_plan'].includes(c.stage))) {
     const [title, body] = WRITING[job!.stage] ?? ['Working on it', ''];
     return (
       <Page title={title} lead={body}>
+        {steps}
         <AutoRefresh />
         <Card>
           <div className="flex items-center gap-3">
@@ -42,6 +46,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   if (job?.status === 'failed') {
     return (
       <Page title="We hit a problem">
+        {steps}
         <Notice tone="bad">{job.owner_message ?? 'Something went wrong while writing this part.'}</Notice>
         <form action={retryStageAction}>
           <input type="hidden" name="campaign_id" value={id} />
@@ -54,39 +59,42 @@ export default async function CampaignPage({ params, searchParams }: { params: P
 
   if (c.stage === 'offer_approval') {
     return (
-      <Page title="Choose your offer" lead="Three different ways to make buying feel easy. The numbers show what each one leaves you per sale. Change anything before you choose.">
+      <Page title="Choose your offer" width="max-w-6xl" lead="Three different ways to make buying feel easy. The numbers show what each one leaves you per sale. Change anything before you choose.">
+        {steps}
         <ErrorFromQuery error={error} />
+        <div className="grid items-start gap-4 lg:grid-cols-3">
         {c.offers.map((o: any, i: number) => (
           <Card key={o.id}>
             <form action={approveOfferAction} className="space-y-4">
               <input type="hidden" name="campaign_id" value={id} />
               <input type="hidden" name="offer_id" value={o.id} />
               <div className="flex flex-wrap items-baseline justify-between gap-2">
-                <h2 className="text-lg font-semibold">{i + 1}. {o.title}</h2>
-                <span className="text-lg font-semibold tabular-nums">{naira(o.price_ngn)}</span>
+                <div><p className="text-[11px] font-bold tracking-[0.08em] text-muted uppercase">Offer {i + 1}</p><h2 className="serif text-[22px] leading-tight">{o.title}</h2></div>
+                <span className="text-lg font-bold tabular-nums">{naira(o.price_ngn)}</span>
               </div>
               <p>{o.what_customer_gets}</p>
               <p className="text-sm text-muted">{o.rationale}</p>
-              <dl className="grid grid-cols-2 gap-3 rounded-lg bg-paper p-3 text-sm sm:grid-cols-4">
-                <div><dt className="text-muted">Costs you</dt><dd className="font-medium tabular-nums">{naira(o.numbers.cost_per_sale_ngn)}</dd></div>
-                <div><dt className="text-muted">You keep</dt><dd className={`font-medium tabular-nums ${o.numbers.margin_ngn > 0 ? 'text-brand' : 'text-bad'}`}>{naira(o.numbers.margin_ngn)}</dd></div>
-                <div><dt className="text-muted">Max per customer</dt><dd className="font-medium tabular-nums">{naira(o.numbers.max_cost_per_customer_ngn)}</dd></div>
-                <div><dt className="text-muted">Aim for</dt><dd className="font-medium tabular-nums">{naira(o.numbers.target_cost_per_customer_ngn)}</dd></div>
+              <dl className="grid grid-cols-2 gap-3 border-t border-line pt-3 text-sm">
+                <div><dt className="text-muted">Costs you</dt><dd className="font-bold tabular-nums">{naira(o.numbers.cost_per_sale_ngn)}</dd></div>
+                <div><dt className="text-muted">You keep</dt><dd className={`font-bold tabular-nums ${o.numbers.margin_ngn > 0 ? 'text-good' : 'text-bad'}`}>{naira(o.numbers.margin_ngn)}</dd></div>
+                <div><dt className="text-muted">Max per customer</dt><dd className="font-bold tabular-nums">{naira(o.numbers.max_cost_per_customer_ngn)}</dd></div>
+                <div><dt className="text-muted">Aim for</dt><dd className="font-bold tabular-nums">{naira(o.numbers.target_cost_per_customer_ngn)}</dd></div>
               </dl>
               {o.numbers.warning && <Notice tone="warn">{o.numbers.warning}</Notice>}
               <details className="rounded-lg border border-line p-3">
                 <summary className="cursor-pointer text-sm font-medium">Change this offer before choosing it</summary>
-                <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                  <label className="text-sm sm:col-span-2">Name<input name="title" defaultValue={o.title} className={inputClass} /></label>
-                  <label className="text-sm sm:col-span-2">What the customer gets<textarea name="what_customer_gets" rows={3} defaultValue={o.what_customer_gets} className={inputClass} /></label>
+                <div className="mt-3 grid gap-3">
+                  <label className="text-sm">Name<input name="title" defaultValue={o.title} className={inputClass} /></label>
+                  <label className="text-sm">What the customer gets<textarea name="what_customer_gets" rows={3} defaultValue={o.what_customer_gets} className={inputClass} /></label>
                   <label className="text-sm">Price (₦)<input name="price_ngn" inputMode="numeric" defaultValue={o.price_ngn} className={inputClass} /></label>
                   <label className="text-sm">Extra cost to you per sale (₦)<input name="extra_cost_ngn" inputMode="numeric" defaultValue={o.extra_cost_ngn} className={inputClass} /></label>
                 </div>
               </details>
-              <Button type="submit">Choose this offer</Button>
+              <Button type="submit" className="w-full">Choose this offer</Button>
             </form>
           </Card>
         ))}
+        </div>
       </Page>
     );
   }
@@ -94,13 +102,14 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   if (c.stage === 'angle_approval') {
     return (
       <Page title="Choose three angles" lead="Each angle is a different reason to buy. The best ones speak strongly to some people — and put others off. Pick the three that fit your customers.">
+        {steps}
         <ErrorFromQuery error={error} />
         <form action={approveAnglesAction}>
           <input type="hidden" name="campaign_id" value={id} />
           <ChooseThree>
             <div className="space-y-3">
               {c.angles.map((a: any) => (
-                <label key={a.id} className="block cursor-pointer rounded-xl border border-line bg-card p-5 has-[:checked]:border-brand has-[:checked]:ring-2 has-[:checked]:ring-brand/20">
+                <label key={a.id} className="block cursor-pointer rounded-[14px] border border-line bg-card p-4 has-[:checked]:border-ink has-[:checked]:ring-1 has-[:checked]:ring-ink">
                   <div className="flex items-start gap-3">
                     <input type="checkbox" name="angle_id" value={a.id} className="mt-1.5 h-4 w-4 accent-[var(--color-brand)]" />
                     <div className="space-y-2">
@@ -128,6 +137,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
     const starred = c.hooks.filter((h: any) => h.selected).length;
     return (
       <Page title="Star the hooks you like" lead="We wrote thirty, threw out the weakest half and replaced them. These are the best ten, grouped by angle. Star the ones that sound like your business — we write full ads for each.">
+        {steps}
         <ErrorFromQuery error={error} />
         {angles.map((a: any) => {
           const hooks = best.filter((h: any) => h.angle_id === a.id);
@@ -136,10 +146,10 @@ export default async function CampaignPage({ params, searchParams }: { params: P
             <section key={a.id} className="space-y-2">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">{a.title}</h2>
               {hooks.map((h: any) => (
-                <Card key={h.id} className={h.selected ? 'border-brand ring-2 ring-brand/20' : ''}>
+                <Card key={h.id} className={h.selected ? 'border-ink ring-1 ring-ink' : ''}>
                   <div className="flex items-start justify-between gap-4">
                     <div className="space-y-2">
-                      <p className="text-lg font-medium leading-snug">{h.text}</p>
+                      <p className="serif text-[20px] leading-snug">{h.text}</p>
                       <div className="flex flex-wrap gap-1.5">
                         <Pill tone="brand">{STYLE_LABEL[h.language_style] ?? h.language_style}</Pill>
                         <Pill>{h.platform}</Pill>
@@ -152,7 +162,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
                       <input type="hidden" name="hook_id" value={h.id} />
                       <input type="hidden" name="selected" value={h.selected ? 'false' : 'true'} />
                       <button aria-label={h.selected ? 'Remove star' : 'Star this hook'} aria-pressed={h.selected}
-                        className={`text-2xl leading-none ${h.selected ? 'text-brand' : 'text-line hover:text-muted'}`}>★</button>
+                        className={`text-2xl leading-none ${h.selected ? 'text-accent' : 'text-faint hover:text-ink'}`}>★</button>
                     </form>
                   </div>
                 </Card>
@@ -160,7 +170,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
             </section>
           );
         })}
-        <div className="sticky bottom-0 flex items-center justify-between gap-3 border-t border-line bg-paper/95 py-3 backdrop-blur">
+        <div className="sticky bottom-20 flex items-center justify-between gap-3 border-t border-line bg-page/95 py-3 backdrop-blur lg:bottom-0">
           <span className="text-sm text-muted">{starred} starred</span>
           <form action={writeAdsAction}>
             <input type="hidden" name="campaign_id" value={id} />
@@ -175,6 +185,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
   const due = { offers: 'offers', angles: 'angles', hooks: 'hooks', critic: 'hooks', copy_and_briefs: 'copy', tracking_plan: 'copy' }[c.stage as string];
   return (
     <Page title="Ready to continue">
+      {steps}
       <form action={retryStageAction}>
         <input type="hidden" name="campaign_id" value={id} />
         <input type="hidden" name="stage" value={due ?? 'offers'} />

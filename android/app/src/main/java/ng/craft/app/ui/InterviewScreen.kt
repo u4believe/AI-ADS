@@ -1,7 +1,13 @@
 package ng.craft.app.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardOptions
@@ -103,7 +109,7 @@ fun InterviewScreen(api: Api, onDone: () -> Unit) {
             Screen("A question about your business", onBack = onDone, lead = "Question ${(f.done ?: 0) + 1} of ${f.total ?: 1}") {
                 Text(next.question, style = MaterialTheme.typography.titleMedium)
                 next.why?.let { Note(it) }
-                OutlinedTextField(answer, { answer = it.take(2000) }, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), label = { Text("Your answer") })
+                OutlinedTextField(answer, { answer = it.take(2000) }, shape = FieldShape, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp), label = { Text("Your answer") })
                 ErrorText(error)
                 Primary("Save and continue", busy = busy, enabled = answer.isNotBlank(), onClick = {
                     scope.launch { busy = true; try { api.answerFollowup(next.id, answer.trim()); reload++ } catch (e: Exception) { error = e.message } finally { busy = false } }
@@ -132,11 +138,12 @@ private fun QuestionPage(
     var text by remember(q.key) { mutableStateOf(q.text()) }
     var picked by remember(q.key) { mutableStateOf(q.values().toSet()) }
 
-    Screen(q.ask, onBack = onBack, lead = "Question $position of $total" + if (q.required) "" else " · optional") {
+    Screen(q.ask, onBack = onBack, kicker = "Question $position of $total" + if (q.required) "" else " · optional") {
+        LinearProgressIndicator(progress = { position / total.toFloat() }, modifier = Modifier.fillMaxWidth(), color = CraftColors.Ink, trackColor = CraftColors.Line)
         q.hint?.let { Note(it) }
         when (q.kind) {
             "choice" -> q.choices.forEach { c ->
-                Row(Modifier.fillMaxWidth().clickable { text = c.value }, verticalAlignment = Alignment.CenterVertically) {
+                ChoiceRow(text == c.value, { text = c.value }) {
                     RadioButton(selected = text == c.value, onClick = { text = c.value })
                     Text(c.label)
                 }
@@ -145,7 +152,7 @@ private fun QuestionPage(
                 Note("Choose all that apply")
                 q.choices.forEach { c ->
                     val on = c.value in picked
-                    Row(Modifier.fillMaxWidth().clickable { picked = if (on) picked - c.value else picked + c.value }, verticalAlignment = Alignment.CenterVertically) {
+                    ChoiceRow(on, { picked = if (on) picked - c.value else picked + c.value }) {
                         Checkbox(checked = on, onCheckedChange = { picked = if (it) picked + c.value else picked - c.value })
                         Text(c.label)
                     }
@@ -153,10 +160,10 @@ private fun QuestionPage(
             }
             "naira" -> OutlinedTextField(
                 text, { v -> text = v.filter(Char::isDigit).take(12) }, prefix = { Text("₦") }, singleLine = true, label = { Text("Amount in naira") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), shape = FieldShape, modifier = Modifier.fillMaxWidth(),
             )
-            "long_text" -> OutlinedTextField(text, { text = it.take(4000) }, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp), label = { Text("Your answer") })
-            else -> OutlinedTextField(text, { text = it.take(500) }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text("Your answer") })
+            "long_text" -> OutlinedTextField(text, { text = it.take(4000) }, shape = FieldShape, modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp), label = { Text("Your answer") })
+            else -> OutlinedTextField(text, { text = it.take(500) }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(), label = { Text("Your answer") })
         }
         ErrorText(error)
         val answer: JsonElement = if (q.kind == "multi_choice") JsonArray(q.choices.filter { it.value in picked }.map { JsonPrimitive(it.value) }) else JsonPrimitive(text.trim())
@@ -165,3 +172,10 @@ private fun QuestionPage(
         if (!last) Secondary("Skip", enabled = !busy, onClick = onSkip)
     }
 }
+
+/** One answer to choose, as a bordered row; the chosen one gets a dark border. */
+@Composable
+private fun ChoiceRow(on: Boolean, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
+    Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(if (on) 2.dp else 1.dp, if (on) CraftColors.Ink else CraftColors.Line, RoundedCornerShape(12.dp)).clickable(onClick = onClick).padding(end = 12.dp),
+    verticalAlignment = Alignment.CenterVertically, content = content,
+)

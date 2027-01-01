@@ -45,7 +45,7 @@ export default async function Publish({ params, searchParams }: { params: Promis
       ) : (
         <>
           <div className="flex flex-wrap gap-2 text-sm">
-            {conns.map((c) => <Link key={c.platform} href={`/campaigns/${id}/publish?platform=${c.platform}`} className={`rounded-full border px-3 py-1.5 ${c.platform === platform ? 'border-brand bg-brand/15 text-white' : 'border-line text-muted hover:text-white'}`}>{CONN_LABEL[c.platform]}</Link>)}
+            {conns.map((c) => <Link key={c.platform} href={`/campaigns/${id}/publish?platform=${c.platform}`} className={`rounded-full border px-3 py-1.5 ${c.platform === platform ? 'border-brand bg-brand/15 text-ink' : 'border-line text-muted hover:text-ink'}`}>{CONN_LABEL[c.platform]}</Link>)}
           </div>
           {meta && !meta.canPublish && <Notice tone="warn">Your Meta connection allows reading only. <a href="/api/connections/meta/start" className="underline">Connect Meta again</a> and allow ad management so Craft can create your ads.</Notice>}
           {!hookIds.length && <Notice>Keep at least one picture or video first, in <Link href={`/campaigns/${id}/studio`} className="underline">Pictures and videos</Link>.</Notice>}
@@ -55,7 +55,7 @@ export default async function Publish({ params, searchParams }: { params: Promis
             <form action={publishAction} className="grid gap-4">
               <input type="hidden" name="campaign_id" value={id} />
               <input type="hidden" name="platform" value={platform} />
-              <p className="text-sm text-muted">Ad account: <span className="text-white">{conn?.account_name}</span>{conn?.currency ? ` · ${conn.currency}` : ''}</p>
+              <p className="text-sm text-muted">Ad account: <span className="text-ink">{conn?.account_name}</span>{conn?.currency ? ` · ${conn.currency}` : ''}</p>
               <div className="grid gap-3 sm:grid-cols-4">
                 <Field label={`Daily budget (${conn?.currency ?? 'account currency'})`}><input name="daily_budget" required inputMode="numeric" defaultValue={budget} className={small} /></Field>
                 <Field label="Start date"><input name="start_date" type="date" required min={tomorrow} defaultValue={tomorrow} className={small} /></Field>
@@ -88,7 +88,7 @@ export default async function Publish({ params, searchParams }: { params: Promis
                   const options = kept.filter((k) => k.hook_id === h && (platform === 'meta' || k.kind === 'video') && AD_PLATFORM[platform!].concat(['facebook', 'instagram', 'tiktok', 'youtube']).includes(k.platform));
                   return (
                     <div key={h} className="rounded-xl border border-line p-3">
-                      <p className="text-sm text-white">{hooks.get(h) ?? h}</p>
+                      <p className="text-sm text-ink">{hooks.get(h) ?? h}</p>
                       {options.length ? (
                         <div className="mt-2 flex flex-wrap gap-3">
                           {options.map((o, i) => (

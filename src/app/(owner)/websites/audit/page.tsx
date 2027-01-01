@@ -59,7 +59,7 @@ export default async function WeeklyCheck({ searchParams }: { searchParams: Prom
                   <tbody className="divide-y divide-line">
                     {g.sites.map((x: any) => (
                       <tr key={x.domain}>
-                        <td className="py-2 pr-3 text-white">{x.domain} <span className="font-mono text-xs text-brand-light">{x.code}</span></td>
+                        <td className="py-2 pr-3 text-ink">{x.domain} <span className="font-mono text-xs text-accent">{x.code}</span></td>
                         <td className="py-2 pr-3 text-right tabular-nums">{x.week ? Number(x.week.impressions ?? 0).toLocaleString('en-NG') : '—'}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{x.week ? Number(x.week.clicks ?? 0).toLocaleString('en-NG') : '—'}</td>
                         <td className="py-2 pr-3 text-right tabular-nums">{x.week ? naira(Number(x.week.cost_micro ?? 0) / 1e6) : '—'}</td>
@@ -76,7 +76,7 @@ export default async function WeeklyCheck({ searchParams }: { searchParams: Prom
         </Card>
       )}
       <details className="rounded-2xl border border-line p-4" open={!googleRuns.length}>
-        <summary className="cursor-pointer text-sm text-white">Detailed check (if you have an ad server and Google Analytics)</summary>
+        <summary className="cursor-pointer text-sm text-ink">Detailed check (if you have an ad server and Google Analytics)</summary>
         <div className="mt-4 space-y-4">
       <ErrorFromQuery error={error} />
 
@@ -120,8 +120,8 @@ export default async function WeeklyCheck({ searchParams }: { searchParams: Prom
         <>
           <Card>
             <div className="font-mono text-xs uppercase tracking-wider text-faint">{row!.domain} · {row!.day}{row!.booking_id ? ` · booking ${row!.booking_id} (audit ${row!.id})` : ` · audit ${row!.id}`}</div>
-            <h2 className={`mt-1 font-display text-2xl font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-white'}`}>{label}</h2>
-            <p className="mt-2 max-w-3xl text-sm text-zinc-300">{r.recommendation}</p>
+            <h2 className={`mt-1 font-display text-2xl font-bold ${tone === 'good' ? 'text-good' : tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : 'text-ink'}`}>{label}</h2>
+            <p className="mt-2 max-w-3xl text-sm text-body">{r.recommendation}</p>
             <div className="mt-4 grid gap-3 sm:grid-cols-4">
               <Stat label="Click rate" value={pct(r.metrics.ctr)} tone={r.metrics.ctr != null && r.metrics.ctr > r.metrics.ctrBenchmark.suspicious ? 'bad' : undefined} />
               <Stat label="Clicks that arrived" value={pct(r.metrics.clickToSessionRetention, 0)} tone={r.metrics.clickToSessionRetention != null && r.metrics.clickToSessionRetention < 0.5 ? 'bad' : undefined} />
@@ -131,25 +131,25 @@ export default async function WeeklyCheck({ searchParams }: { searchParams: Prom
             <p className="mt-3 text-xs text-muted">Normal click rate for {r.metrics.ctrBenchmark.label}: {pct(r.metrics.ctrBenchmark.low)}–{pct(r.metrics.ctrBenchmark.high)}. Above {pct(r.metrics.ctrBenchmark.suspicious)} is a fraud sign, not a success. {r.sampleSize.note}</p>
           </Card>
           <Card>
-            <h3 className="font-semibold text-white">Fraud signs</h3>
+            <h3 className="font-semibold text-ink">Fraud signs</h3>
             <ul className="mt-2 divide-y divide-line">
               {r.signals.map((x: any) => (
                 <li key={x.id} className="flex items-start justify-between gap-3 py-2 text-sm">
-                  <div className="min-w-0"><span className={x.fired ? (x.severity === 'critical' ? 'text-bad' : 'text-warn') : 'text-white'}>{x.label}</span><div className="text-xs text-muted">{x.detail}</div></div>
+                  <div className="min-w-0"><span className={x.fired ? (x.severity === 'critical' ? 'text-bad' : 'text-warn') : 'text-ink'}>{x.label}</span><div className="text-xs text-muted">{x.detail}</div></div>
                   <span className={`shrink-0 text-xs ${x.fired ? (x.severity === 'critical' ? 'text-bad' : 'text-warn') : 'text-good'}`}>{x.fired ? (x.severity === 'critical' ? 'found — serious' : 'found') : 'clear'}</span>
                 </li>
               ))}
             </ul>
           </Card>
-          {r.humanChecksStillNeeded?.length > 0 && <Card><h3 className="font-semibold text-white">Still for you to check</h3><Bullets items={r.humanChecksStillNeeded} /></Card>}
+          {r.humanChecksStillNeeded?.length > 0 && <Card><h3 className="font-semibold text-ink">Still for you to check</h3><Bullets items={r.humanChecksStillNeeded} /></Card>}
           {row!.booking_id && <Notice>This check is saved against your booking: Craft’s back office uses it to decide whether the website gets its next payment.</Notice>}
         </>
       )}
 
       {past.length > 1 && (
         <Card>
-          <h3 className="font-semibold text-white">Past checks</h3>
-          <ul className="mt-2 divide-y divide-line">{past.map((x) => <li key={x.id} className="flex justify-between gap-3 py-2 text-sm"><Link href={`/websites/audit?audit=${x.id}`} className="text-white hover:text-brand-light">{x.domain}</Link><span className="text-muted">{VERDICT[x.verdict]?.[0] ?? x.verdict} · {x.day}</span></li>)}</ul>
+          <h3 className="font-semibold text-ink">Past checks</h3>
+          <ul className="mt-2 divide-y divide-line">{past.map((x) => <li key={x.id} className="flex justify-between gap-3 py-2 text-sm"><Link href={`/websites/audit?audit=${x.id}`} className="text-ink hover:text-accent">{x.domain}</Link><span className="text-muted">{VERDICT[x.verdict]?.[0] ?? x.verdict} · {x.day}</span></li>)}</ul>
         </Card>
       )}
     </Page>

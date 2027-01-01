@@ -14,14 +14,14 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <Card>
         <h2 className="font-semibold">Business</h2>
         <p className="mt-1 text-sm text-muted">{s.businessName} · {s.email}</p>
-        <Link href="/interview?review=1" className="mt-3 inline-block text-sm font-medium text-brand hover:underline">Change your business details</Link>
+        <Link href="/interview?review=1" className="mt-3 inline-block text-sm font-medium text-accent hover:underline">Change your business details</Link>
       </Card>
       <Card>
         <h2 className="font-semibold">Plan</h2>
         {plansEnabled() ? (
           <>
             <p className="mt-1 text-sm text-muted">{usage.plan ? `${usage.plan} — ${usage.active ? `active until ${new Date(usage.period_end!).toLocaleDateString('en-NG', { day: 'numeric', month: 'long' })}` : usage.status}` : 'No plan yet'}</p>
-            <Link href="/plan" className="mt-3 inline-block text-sm font-medium text-brand hover:underline">Change or renew your plan</Link>
+            <Link href="/plan" className="mt-3 inline-block text-sm font-medium text-accent hover:underline">Change or renew your plan</Link>
           </>
         ) : <p className="mt-1 text-sm text-muted">Free while Craft is being tested: every feature is open, no card needed.</p>}
       </Card>

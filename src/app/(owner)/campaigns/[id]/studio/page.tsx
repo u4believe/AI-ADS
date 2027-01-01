@@ -42,7 +42,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
           <label className="text-sm"><span className="text-muted">What they are</span>
             <select name="kind" className={`${small} mt-1`}>{Object.entries(KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </label>
-          <input type="file" name="files" accept="image/png,image/jpeg,image/webp" multiple required className="text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-white/10 file:px-4 file:py-2 file:text-sm file:text-white" />
+          <input type="file" name="files" accept="image/png,image/jpeg,image/webp" multiple required className="text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-raised file:px-4 file:py-2 file:text-sm file:text-ink" />
           <Button type="submit" variant="secondary">Upload</Button>
         </form>
         {assets.length > 0 && (
@@ -62,7 +62,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
       {notes && (
         <Card>
           <h2 className="font-semibold">What Craft has learned you like</h2>
-          <p className="mt-2 whitespace-pre-wrap text-sm text-zinc-300">{notes}</p>
+          <p className="mt-2 whitespace-pre-wrap text-sm text-body">{notes}</p>
         </Card>
       )}
 
@@ -94,7 +94,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
                       ? (c.mime?.startsWith('video/')
                         ? <video src={`/api/creative/media/${c.id}`} controls playsInline className="mt-2 w-full rounded-lg" />
                         : <img src={`/api/creative/media/${c.id}`} alt="Generated for this ad" className="mt-2 w-full rounded-lg" />)
-                      : <div className="mt-2 flex aspect-[4/5] items-center justify-center rounded-lg bg-white/[0.04] p-4 text-center text-sm text-muted">
+                      : <div className="mt-2 flex aspect-[4/5] items-center justify-center rounded-lg bg-paper p-4 text-center text-sm text-muted">
                           {c.status === 'failed' ? `Could not make this: ${c.error ?? 'unknown error'}` : c.status === 'rendering' ? 'Rendering the video… this can take a few minutes.' : 'Making it…'}
                         </div>}
                     {c.review && <p className="mt-2 text-xs text-muted">{c.review.summary} <span className="text-faint">Looks real: {c.review.natural}/10</span></p>}
@@ -109,10 +109,10 @@ export default async function Studio({ params, searchParams }: { params: Promise
                           </form>
                         )}
                         <div className="flex flex-wrap gap-3 text-sm">
-                          <a href={`/api/creative/media/${c.id}?download=1`} className="text-brand hover:underline">Download</a>
+                          <a href={`/api/creative/media/${c.id}?download=1`} className="text-accent hover:underline">Download</a>
                           {c.kind === 'image' && (
                             <form action={makeVideoAction}><input type="hidden" name="creative_id" value={c.id} /><input type="hidden" name="campaign_id" value={id} />
-                              <button className="text-brand hover:underline">Make a video from this</button></form>
+                              <button className="text-accent hover:underline">Make a video from this</button></form>
                           )}
                         </div>
                       </div>

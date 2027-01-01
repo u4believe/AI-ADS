@@ -1,34 +1,27 @@
-import Link from 'next/link';
 import { logoutAction } from '../../web/actions.ts';
+import { BottomNav, SideNav, ThemeButton } from '../../web/components/nav.tsx';
 import { Logo } from '../../web/components/ui.tsx';
-import { requireOwner } from '../../web/server.ts';
-
-const NAV = [
-  { href: '/dashboard', label: 'Dashboard' },
-  { href: '/interview?review=1', label: 'Your business' },
-  { href: '/ad-account', label: 'Ad account' },
-  { href: '/websites', label: 'Websites' },
-  { href: '/publish-guide', label: 'Publish guide' },
-  { href: '/settings', label: 'Settings' },
-];
+import { campaignsOf, requireOwner } from '../../web/server.ts';
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   const session = await requireOwner();
+  const waiting = (await campaignsOf(session)).some((c) => c.needsOwner);
   return (
-    <div className="min-h-screen bg-[radial-gradient(ellipse_at_50%_-10%,rgba(236,72,153,0.08),transparent_55%)]">
-      <header className="sticky top-0 z-30 border-b border-white/5 bg-paper/80 backdrop-blur-md">
-        <div className="mx-auto flex max-w-5xl flex-wrap items-center gap-x-8 gap-y-2 px-4 py-3.5">
-          <Logo href="/dashboard" />
-          <nav className="flex flex-1 flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
-            {NAV.map((n) => <Link key={n.href} href={n.href} className="hover:text-white">{n.label}</Link>)}
-            {session.isAdmin && <Link href="/admin" className="font-medium text-brand-light hover:text-white">Back office</Link>}
-          </nav>
-          <form action={logoutAction}>
-            <button className="rounded-full border border-white/10 bg-white/[0.08] px-4 py-1.5 text-[13px] font-medium text-zinc-200 hover:bg-white/[0.14]">Log out</button>
-          </form>
+    <div className="min-h-screen lg:grid lg:grid-cols-[240px_minmax(0,1fr)]">
+      <aside className="sticky top-0 hidden h-screen flex-col gap-5 overflow-y-auto border-r border-line bg-paper px-3.5 py-5 lg:flex">
+        <div className="px-1.5"><Logo href="/dashboard" /></div>
+        <div className="w-fit max-w-full truncate rounded-full border border-line bg-card px-2.5 py-0.5 text-xs font-bold text-muted">{session.businessName}</div>
+        <SideNav admin={session.isAdmin} />
+        <div className="mt-auto flex items-center justify-between border-t border-line pt-3">
+          <form action={logoutAction}><button className="px-2 py-1.5 text-[13px] font-semibold text-muted hover:text-ink">Sign out</button></form>
+          <ThemeButton />
         </div>
-      </header>
-      {children}
+      </aside>
+      <div className="min-w-0 pb-20 lg:pb-0">
+        <header className="flex items-center justify-between px-4 pt-4 lg:hidden"><Logo href="/dashboard" /><ThemeButton /></header>
+        {children}
+      </div>
+      <BottomNav waiting={waiting} />
     </div>
   );
 }

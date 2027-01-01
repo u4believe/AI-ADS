@@ -20,6 +20,8 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("String", "API_BASE", quoted(prop("craft.apiBase").ifEmpty { "http://10.0.2.2:3000" }))
+        // The website, for "open on the website" links. The same address as the API unless the mobile API has its own.
+        buildConfigField("String", "WEB_BASE", quoted(prop("craft.webBase").ifEmpty { prop("craft.apiBase") }.ifEmpty { "http://10.0.2.2:3000" }))
         buildConfigField("String", "FIREBASE_APP_ID", quoted(prop("craft.firebase.appId")))
         buildConfigField("String", "FIREBASE_API_KEY", quoted(prop("craft.firebase.apiKey")))
         buildConfigField("String", "FIREBASE_PROJECT_ID", quoted(prop("craft.firebase.projectId")))

@@ -19,7 +19,7 @@ export default async function SliPage() {
       {services.map((svc) => (
         <Card key={svc}>
           <h2 className="mb-3 text-lg font-semibold capitalize">{svc}</h2>
-          <table className="w-full text-sm">
+          <div className="overflow-x-auto"><table className="w-full text-sm">
             <thead><tr className="text-left text-muted"><th className="py-1">Indicator</th><th>Now</th><th>Objective</th><th>Window</th><th>Events</th><th>Status</th></tr></thead>
             <tbody>
               {slis.filter((s) => s.service === svc).map((s) => (
@@ -33,7 +33,7 @@ export default async function SliPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         </Card>
       ))}
     </Page>

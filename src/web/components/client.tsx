@@ -27,7 +27,7 @@ export function CopyButton({ text, label = 'Copy' }: { text: string; label?: str
           /* Clipboard blocked: the text is still selectable on the page. */
         }
       }}
-      className="shrink-0 rounded-lg bg-raised px-3 py-1.5 text-xs font-medium text-white hover:bg-line-strong"
+      className="shrink-0 rounded-lg bg-raised px-3 py-1.5 text-xs font-medium text-ink hover:bg-line-strong"
     >
       {done ? 'Copied' : label}
     </button>
@@ -74,7 +74,7 @@ export function DictateButton({ target }: { target: string }) {
   };
   return (
     <button type="button" onClick={toggle} aria-pressed={listening}
-      className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${listening ? 'border-bad/40 bg-bad-soft text-bad' : 'border-line bg-raised text-white hover:border-line-strong'}`}>
+      className={`inline-flex items-center gap-2 rounded-full border px-4 py-2 text-sm font-medium ${listening ? 'border-bad/40 bg-bad-soft text-bad' : 'border-line bg-raised text-ink hover:border-line-strong'}`}>
       <span aria-hidden className={`h-2.5 w-2.5 rounded-full ${listening ? 'animate-pulse bg-bad' : 'bg-brand'}`} />
       {listening ? 'Stop — I\'m done talking' : 'Answer by voice'}
     </button>
@@ -96,10 +96,10 @@ export function ChooseThree({ children }: { children: React.ReactNode }) {
   return (
     <div ref={ref}>
       {children}
-      <div className="sticky bottom-0 mt-4 flex items-center justify-between gap-3 border-t border-line bg-paper/95 py-3 backdrop-blur">
+      <div className="sticky bottom-20 mt-4 flex items-center justify-between gap-3 border-t border-line bg-page/95 py-3 backdrop-blur lg:bottom-0">
         <span className="text-sm text-muted">{count} of 3 chosen</span>
         <button type="submit" disabled={count !== 3}
-          className="inline-flex items-center justify-center rounded-full bg-white px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-zinc-200 disabled:opacity-50">
+          className="inline-flex items-center justify-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90 disabled:opacity-50">
           Use these three angles
         </button>
       </div>

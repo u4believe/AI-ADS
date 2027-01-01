@@ -13,8 +13,8 @@ async function FacebookConnect({ connected }: { connected: boolean }) {
       {connected
         ? <span className="text-sm text-good">Connected to Meta: Craft checks this account for you. <Link href="/connections" className="underline">See results</Link></span>
         : ready
-          ? <a href="/api/connections/meta/start" className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white hover:opacity-90">Connect your Meta account</a>
-          : <button disabled className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-white opacity-40">Connect your Meta account</button>}
+          ? <a href="/api/connections/meta/start" className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-[#fff] hover:opacity-90">Connect your Meta account</a>
+          : <button disabled className="rounded-lg bg-[#1877F2] px-4 py-2 text-sm font-medium text-[#fff] opacity-40">Connect your Meta account</button>}
       {!connected && <span className="text-sm text-muted">{ready ? 'Sign in on Facebook: Craft fills in your ad account ID and checks the payment method for you. It creates ads there only when you ask, always paused.' : 'Coming soon: connect your Meta ad account (Facebook and Instagram) and we will check these steps for you.'}</span>}
     </div>
   );
@@ -94,7 +94,7 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
         {NEW_ACCOUNT_STEPS.map((x, i) => (
           <li key={x.key}>
             <Link href={`/ad-account?step=${i}`} aria-current={i === index ? 'step' : undefined}
-              className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium ${i === index ? 'bg-gradient-brand text-white' : done.has(x.key) ? 'bg-good-soft text-good' : 'bg-raised text-muted'}`}>
+              className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-medium ${i === index ? 'bg-ink text-on-ink' : done.has(x.key) ? 'bg-good-soft text-good' : 'bg-raised text-muted'}`}>
               {done.has(x.key) && i !== index ? '✓' : i + 1}
             </Link>
           </li>
@@ -107,12 +107,12 @@ export default async function AdAccount({ searchParams }: { searchParams: Promis
         <p className="mt-3">{current.body}</p>
         {'warning' in current && <div className="mt-4"><Notice tone="warn"><strong>{current.warning}</strong></Notice></div>}
         {'link' in current && (
-          <a href={current.link} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand hover:underline">
+          <a href={current.link} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-accent hover:underline">
             {current.linkLabel} ↗
           </a>
         )}
         {'referral' in current && referral && (
-          <p className="mt-3 text-sm">Need a dollar card? <a href={referral} target="_blank" rel="noopener noreferrer" className="font-medium text-brand hover:underline">Get one here ↗</a></p>
+          <p className="mt-3 text-sm">Need a dollar card? <a href={referral} target="_blank" rel="noopener noreferrer" className="font-medium text-accent hover:underline">Get one here ↗</a></p>
         )}
 
         <div className="mt-6">
