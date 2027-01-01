@@ -10,6 +10,7 @@ import { test } from 'node:test';
 import { createGateway, type Provider, type ProviderRequest } from '../src/core/ai/gateway.ts';
 import { placeholderPng } from '../src/core/ai/media.ts';
 import { aspectFor, decide, learnPreferences, pollRenders, requestImages as request, requestVideo, runCreative } from '../src/services/media/creative.ts';
+import { shrinkClip } from '../src/services/media/join.ts';
 import { creativeContext } from '../src/core/studio.ts';
 import { setup } from './helpers.ts';
 
@@ -105,6 +106,7 @@ test('a video animates a chosen picture; it is collected when the render finishe
   const start = m.calls.find((c) => c.url.endsWith('/videos'))!.body;
   assert.equal(start.input_references.length, 3, 'the picture, then the product photo and logo: Muse takes references, not a first frame');
   assert.equal(start.frame_images, undefined);
+  assert.equal(start.resolution, '720p', 'some models default to a lower one');
   assert.equal(start.duration, 30, 'clamped to what Muse Video 2 allows');
   assert.equal(start.model, 'meta/muse-video-2');
   assert.deepEqual(start.provider, { data_collection: 'deny' }, 'owners\' pictures go only to providers that do not train on them');
@@ -148,7 +150,7 @@ test('a one-minute video is made as four scenes, each charged once, retried once
   // Real clips, one second each, with and without sound: every scene a different shade of grey, to check the order.
   const clip = (n: number) => {
     const out = join(dir, `${n}.mp4`);
-    execFileSync(ff, ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${(n * 28).toString(16).padStart(2, '0').repeat(3)}:s=360x640:r=24:d=1`, ...(n % 2 ? ['-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac'] : []), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out]);
+    execFileSync(ff, ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${(n * 28).toString(16).padStart(2, '0').repeat(3)}:s=360x640:r=24:d=1`, ...(n % 2 ? ['-f', 'lavfi', '-i', 'sine=d=0.6', '-c:a', 'aac'] : []), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out]);
     return readFileSync(out);
   };
   const scenes = Array.from({ length: 4 }, (_, i) => ({ shows: `Moment ${i + 1}`, motion: 'She turns the bag.', spoken: i === 0 ? 'Your laptop deserves better' : null }));
@@ -187,7 +189,14 @@ test('a one-minute video is made as four scenes, each charged once, retried once
   const joined = join(dir, 'joined.mp4');
   await writeFile(joined, v.data);
   const info = spawnSync(ff, ['-i', joined]).stderr.toString();
-  assert.match(info, /Duration: 00:00:04/); assert.match(info, /720x1280/); assert.match(info, /Audio: aac/);
+  assert.match(info, /Duration: 00:00:04\.[01]/); assert.match(info, /720x1280/); assert.match(info, /Audio: aac/);
+  const heavy = join(dir, 'heavy.mp4');
+  execFileSync(ff, ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=720x1280:r=24:d=1', '-vf', 'noise=alls=30:allf=t', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '5', '-pix_fmt', 'yuv420p', heavy]);
+  const big = readFileSync(heavy);
+  assert.ok((await shrinkClip(big, '9:16', 0)).length < big.length / 2, 'a large clip is made smaller');
+  assert.equal(await shrinkClip(v.data, '9:16'), v.data, 'a small one is left alone');
+  const broken = Buffer.from('not a video');
+  assert.equal(await shrinkClip(broken, '9:16', 0), broken, 'one that cannot be read is kept as it came');
   const shades = [...execFileSync(ff, ['-v', 'error', '-ss', '0.5', '-i', joined, '-vf', 'fps=1,scale=1:1,format=gray', '-f', 'rawvideo', '-'])];
   assert.deepEqual(shades, [...shades].sort((a, b) => a - b), 'the scenes play in order');
   assert.ok(new Set(shades).size === 4);

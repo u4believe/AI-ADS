@@ -18,8 +18,9 @@ import type { Db, Q } from '../../core/db.ts';
 import { ACCOUNTS, post } from '../../core/ledger.ts';
 import { usageFor } from '../../core/usage.ts';
 import { emit } from '../../platform/outbox.ts';
+import { shrinkClip } from './join.ts';
 import { advanceScenes } from './scenes.ts';
-import { loadBytes, saveBytes } from './store.ts';
+import { deleteBytes, loadBytes, saveBytes } from './store.ts';
 
 export const MAX_ASSETS = 20;
 export const MAX_ASSET_BYTES = 5 * 1024 * 1024;
@@ -252,8 +253,8 @@ async function videoPictures(db: Db, creativeId: number): Promise<InputImage[]> 
 
 /** The worker calls this every minute: finishes video renders that are done, and moves longer videos' scenes along. */
 export async function pollRenders(db: Db, fetchImpl: typeof fetch = fetch): Promise<number> {
-  const rendering = await db.all<{ id: number; client_id: string; campaign_id: string; video_job: string; direction: any; updated_at: Date }>(
-    "SELECT id, client_id, campaign_id, video_job, direction, updated_at FROM creatives WHERE status = 'rendering' AND video_job NOT IN ('scenes', 'joining') ORDER BY updated_at LIMIT 10");
+  const rendering = await db.all<{ id: number; client_id: string; campaign_id: string; video_job: string; platform: string; youtube_format: string | null; direction: any; updated_at: Date }>(
+    "SELECT id, client_id, campaign_id, video_job, platform, context->'ad'->'youtube'->>'format' AS youtube_format, direction, updated_at FROM creatives WHERE status = 'rendering' AND video_job NOT IN ('scenes', 'joining') ORDER BY updated_at LIMIT 10");
   let finished = await advanceScenes(db, (id) => videoPictures(db, id), charge, fetchImpl);
   for (const r of rendering) {
     try {
@@ -263,12 +264,14 @@ export async function pollRenders(db: Db, fetchImpl: typeof fetch = fetch): Prom
         continue;
       }
       if (s.status === 'failed') { await db.run("UPDATE creatives SET status = 'failed', error = ? WHERE id = ?", [s.error.slice(0, 500), r.id]); continue; }
-      await charge(db, r.client_id, r.campaign_id, 'creative_video', s, r.direction?.prompt ?? '');
-      const stored = await saveBytes(r.client_id, s.mime, s.data, fetchImpl);
-      await db.tx(async (q) => {
-        await q.run("UPDATE creatives SET status = 'ready', mime = ?, data = ?, blob_key = ?, model = ?, video_job = NULL, updated_at = now() WHERE id = ?", [s.mime, stored.data, stored.blob_key, s.model, r.id]);
-        await emit(q, 'media', 'media.ready', { client_id: r.client_id, kind: 'creative', id: r.id, campaign_id: r.campaign_id }, `media.ready:creative:${r.id}`);
+      const stored = await saveBytes(r.client_id, s.mime, await shrinkClip(s.data, aspectFor(r.platform, 'video', r.youtube_format ?? undefined)), fetchImpl);
+      const mine = await db.tx(async (q) => {
+        const n = await q.run("UPDATE creatives SET status = 'ready', mime = ?, data = ?, blob_key = ?, model = ?, video_job = NULL, updated_at = now() WHERE id = ? AND status = 'rendering'", [s.mime, stored.data, stored.blob_key, s.model, r.id]);
+        if (n) await emit(q, 'media', 'media.ready', { client_id: r.client_id, kind: 'creative', id: r.id, campaign_id: r.campaign_id }, `media.ready:creative:${r.id}`);
+        return n;
       });
+      if (!mine) { await deleteBytes([stored.blob_key]); continue; }   // another round finished it first
+      await charge(db, r.client_id, r.campaign_id, 'creative_video', s, r.direction?.prompt ?? '');
       finished++;
     } catch (err) {
       console.error(`Video ${r.id}: ${err instanceof Error ? err.message : err}`);

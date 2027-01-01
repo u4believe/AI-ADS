@@ -59,7 +59,7 @@ export async function startVideo(o: { prompt: string; aspectRatio: string; durat
   if (fake()) return { id: `fake_${Date.now()}`, pollingUrl: 'fake' };
   const image = (im: InputImage) => ({ type: 'image_url', image_url: { url: dataUrl(im) } });
   const json = await call(fetchImpl, '/videos', {
-    model: videoModel(), prompt: o.prompt, duration: o.durationS, aspect_ratio: o.aspectRatio,
+    model: videoModel(), prompt: o.prompt, duration: o.durationS, aspect_ratio: o.aspectRatio, resolution: '720p',   // some models default lower
     ...(videoModel().startsWith('meta/muse-') ? { input_references: o.pictures.slice(0, 4).map(image) } : { frame_images: [{ ...image(o.pictures[0]!), frame_type: 'first_frame' }] }),
   });
   if (!json.id || !json.polling_url) throw new MediaError('The video model did not start a job.');
