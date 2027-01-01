@@ -26,7 +26,9 @@ const navLink = 'text-muted hover:text-ink';
 const h2 = 'serif mt-2 text-[clamp(30px,4vw,42px)] leading-[1.1] text-balance';
 
 export default async function Landing({ searchParams }: { searchParams: Promise<{ deleted?: string }> }) {
-  const [{ deleted }, session, plans] = await Promise.all([searchParams, currentSession(), billing().plans()]);
+  const [{ deleted }, session, plans] = await Promise.all([searchParams, currentSession(),
+    // Prices only show once plans are on, and the home page must open even when billing does not answer.
+    plansEnabled() ? billing().plans().catch(() => []) : []]);
   const start = session ? '/dashboard' : '/login?signup=1';
   const signIn = session ? '/dashboard' : '/login';
   const best = plans.length > 1 ? plans[plans.length - 1].code : null;

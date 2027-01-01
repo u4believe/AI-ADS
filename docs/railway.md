@@ -26,7 +26,11 @@ The names matter: the addresses below use them. If the website runs on Vercel in
 ## 2. Create them
 
 1. Add **Redis** (New → Database → Redis).
-2. Add the four new services from this GitHub repository, name them as above, and set each one's config file path.
+2. Add the four new services from this GitHub repository and name them as above. Railway stopped reading config files
+   (`/deploy/railway.*.json`) for new services, so enter these in each one's Settings, from its file: **Custom Start
+   Command** (`startCommand`), **Healthcheck Path** (`healthcheckPath`) and **Restart Policy** (On Failure, 10 retries).
+   Add `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` to its variables with the `drainingSeconds` value. Every service except
+   `web` needs no build: set its **Custom Build Command** to `echo "nothing to build"`.
 3. Add the settings below. Leave the public address off for billing, media and connections.
 
 ## 3. Settings
