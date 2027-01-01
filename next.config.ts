@@ -2,8 +2,11 @@ import type { NextConfig } from 'next';
 
 const config: NextConfig = {
   // Server-only packages loaded at runtime rather than bundled.
-  serverExternalPackages: ['pg', '@anthropic-ai/sdk'],
+  serverExternalPackages: ['pg', '@anthropic-ai/sdk', 'ffmpeg-static'],
   poweredByHeader: false,
+  // Files read while running, and the parts of the repository the website never uses (they would only add weight on Vercel).
+  outputFileTracingIncludes: { '/**': ['./migrations/**/*', './content/**/*', './assets/fonts/**/*'] },
+  outputFileTracingExcludes: { '/**': ['./android/**/*', './data/**/*', './docs/**/*', './test/**/*', './deploy/**/*', './scripts/**/*', './.env*', './node_modules/ffmpeg-static/**/*', './*.png', './*.html', './*.zip'] },
   async headers() {
     return [
       {

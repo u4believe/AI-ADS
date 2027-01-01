@@ -1,6 +1,7 @@
+import { UploadForm } from '../../../../../web/components/upload.tsx';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { MAX_ASSETS } from '../../../../../services/media/api.ts';
+import { MAX_ASSETS, VIDEO_LENGTHS } from '../../../../../services/media/api.ts';
 import { media } from '../../../../../core/services.ts';
 import { decideCreativeAction, deleteAssetAction, makeImagesAction, makeVideoAction } from '../../../../../web/actions.ts';
 import { AutoRefresh } from '../../../../../web/components/client.tsx';
@@ -9,6 +10,7 @@ import { db, requireOwner } from '../../../../../web/server.ts';
 
 const PLATFORM: Record<string, string> = { facebook: 'Facebook', instagram: 'Instagram', tiktok: 'TikTok', youtube: 'YouTube' };
 const KIND: Record<string, string> = { logo: 'Logo', product: 'Product photo', screenshot: 'Screenshot', other: 'Other' };
+const length = (s: number) => (s === 60 ? '1 minute' : `${s} seconds`);
 const small = `${inputClass.replace('w-full ', '')} w-full py-2 text-sm`;
 
 /** Pictures and short videos for each ad, made from its shot list and the owner's own reference pictures. */
@@ -37,14 +39,14 @@ export default async function Studio({ params, searchParams }: { params: Promise
       <Card>
         <h2 className="font-semibold">Your pictures</h2>
         <p className="mt-1 text-sm text-muted">Add your logo, clear photos of the product, and any screenshots you want used (a menu, a website page, a review). The better these are, the more the results look like your real business. Up to {MAX_ASSETS}.</p>
-        <form action="/api/creative/assets" method="post" encType="multipart/form-data" className="mt-4 flex flex-wrap items-end gap-3">
+        <UploadForm className="mt-4 flex flex-wrap items-end gap-3">
           <input type="hidden" name="campaign_id" value={id} />
           <label className="text-sm"><span className="text-muted">What they are</span>
             <select name="kind" className={`${small} mt-1`}>{Object.entries(KIND).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </label>
           <input type="file" name="files" accept="image/png,image/jpeg,image/webp" multiple required className="text-sm text-muted file:mr-3 file:rounded-full file:border-0 file:bg-raised file:px-4 file:py-2 file:text-sm file:text-ink" />
           <Button type="submit" variant="secondary">Upload</Button>
-        </form>
+        </UploadForm>
         {assets.length > 0 && (
           <ul className="mt-4 grid grid-cols-3 gap-3 sm:grid-cols-6">
             {assets.map((a) => (
@@ -87,7 +89,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
                 {mine.map((c) => (
                   <li key={c.id} className="rounded-xl border border-line p-3">
                     <div className="flex items-center justify-between text-xs text-muted">
-                      <span>{c.kind === 'video' ? 'Video' : 'Picture'}</span>
+                      <span>{c.kind === 'video' ? `Video${c.seconds ? ` · ${length(c.seconds)}` : ''}` : 'Picture'}</span>
                       {c.decision && <Pill tone={c.decision === 'accepted' ? 'brand' : 'neutral'}>{c.decision === 'accepted' ? 'kept' : 'rejected'}</Pill>}
                     </div>
                     {c.status === 'ready'
@@ -95,7 +97,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
                         ? <video src={`/api/creative/media/${c.id}`} controls playsInline className="mt-2 w-full rounded-lg" />
                         : <img src={`/api/creative/media/${c.id}`} alt="Generated for this ad" className="mt-2 w-full rounded-lg" />)
                       : <div className="mt-2 flex aspect-[4/5] items-center justify-center rounded-lg bg-paper p-4 text-center text-sm text-muted">
-                          {c.status === 'failed' ? `Could not make this: ${c.error ?? 'unknown error'}` : c.status === 'rendering' ? 'Rendering the video… this can take a few minutes.' : 'Making it…'}
+                          {c.status === 'failed' ? `Could not make this: ${c.error ?? 'unknown error'}` : c.status === 'rendering' ? (c.seconds ?? 0) > 30 ? 'Making the scenes, then joining them… this can take 20 minutes or more.' : 'Rendering the video… this can take a few minutes.' : 'Making it…'}
                         </div>}
                     {c.review && <p className="mt-2 text-xs text-muted">{c.review.summary} <span className="text-faint">Looks real: {c.review.natural}/10</span></p>}
                     {c.status === 'ready' && (
@@ -111,8 +113,13 @@ export default async function Studio({ params, searchParams }: { params: Promise
                         <div className="flex flex-wrap gap-3 text-sm">
                           <a href={`/api/creative/media/${c.id}?download=1`} className="text-accent hover:underline">Download</a>
                           {c.kind === 'image' && (
-                            <form action={makeVideoAction}><input type="hidden" name="creative_id" value={c.id} /><input type="hidden" name="campaign_id" value={id} />
-                              <button className="text-accent hover:underline">Make a video from this</button></form>
+                            <form action={makeVideoAction} className="flex w-full flex-wrap items-center gap-2"><input type="hidden" name="creative_id" value={c.id} /><input type="hidden" name="campaign_id" value={id} />
+                              <select name="seconds" aria-label="Video length" defaultValue="" className={`${small} min-w-0 flex-1`}>
+                                <option value="">Short (Craft decides)</option>
+                                {VIDEO_LENGTHS.map((n) => <option key={n} value={n}>{length(n)}</option>)}
+                              </select>
+                              <Button type="submit" variant="secondary">Make a video</Button>
+                              <p className="w-full text-xs text-faint">Longer videos use more of your monthly AI allowance. Over 30 seconds, Craft makes several scenes and joins them.</p></form>
                           )}
                         </div>
                       </div>

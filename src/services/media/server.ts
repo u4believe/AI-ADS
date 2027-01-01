@@ -17,7 +17,7 @@ export function mediaRoutes(m: LocalMedia): Routes {
     'POST /preferences': async (b) => ({ notes: await m.preferenceNotes(cid(b)) }),
     'POST /logo': async (b) => { const l = await m.logo(cid(b)); return { file: l ? { mime: 'image/*', data: l.toString('base64') } : null }; },
     'POST /creatives/images': async (b) => ({ ids: await plain(() => m.requestImages(cid(b), { campaignId: String(b.campaignId), hookId: String(b.hookId), platform: String(b.platform), context: b.context })) }),
-    'POST /creatives/video': async (b) => ({ id: await plain(() => m.requestVideo(cid(b), num(b.sourceCreativeId))) }),
+    'POST /creatives/video': async (b) => ({ id: await plain(() => m.requestVideo(cid(b), num(b.sourceCreativeId), b.seconds == null ? null : num(b.seconds))) }),
     'POST /creatives/list': async (b) => ({ creatives: await m.creatives(cid(b), { campaignId: b.campaignId, kind: b.kind, ready: b.ready === true, accepted: b.accepted === true }) }),
     'POST /creatives/file': async (b) => {
       const f = await m.creativeFile(cid(b), num(b.id));

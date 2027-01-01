@@ -2,7 +2,7 @@
  * Making pictures and video clips through OpenRouter's media APIs (openrouter.ai/docs, image and video generation):
  *   - images: POST /api/v1/images {model, prompt, n, aspect_ratio, response_format: "b64_json", input_references}
  *     → {data: [{b64_json, media_type}], usage: {cost}}. Up to 16 reference images, as data URLs.
- *   - video:  POST /api/v1/videos {model, prompt, duration, aspect_ratio, frame_images} → 202 {id, polling_url, status};
+ *   - video:  POST /api/v1/videos {model, prompt, duration, aspect_ratio, input_references | frame_images} → 202 {id, polling_url, status};
  *     poll polling_url until completed | failed | cancelled | expired; download unsigned_urls[0] with the API key.
  * Models: AIADS_IMAGE_MODEL (default openai/gpt-image-2.5-sunburst: up to 16 reference images) and AIADS_VIDEO_MODEL
  * (default meta/muse-video-2: 4–30 s, 720p, about $0.08 per second). Qwen4 Max directs and reviews
@@ -51,12 +51,16 @@ export async function generateImage(o: { prompt: string; aspectRatio: string; re
   return { mime: item.media_type ?? 'image/png', data: Buffer.from(item.b64_json, 'base64'), costUsdMicro: Math.round(Number(json.usage?.cost ?? 0) * 1e6), model: imageModel() };
 }
 
-/** Starts a video job that animates a first frame. Returns the job to poll. */
-export async function startVideo(o: { prompt: string; aspectRatio: string; durationS: number; firstFrame: InputImage }, fetchImpl: typeof fetch = fetch): Promise<{ id: string; pollingUrl: string }> {
+/**
+ * Starts a video job from pictures: the one to bring to life first, then the owner's references. Muse Video 2 lists no
+ * first-frame support and takes them as references; other models get the first picture as the opening frame.
+ */
+export async function startVideo(o: { prompt: string; aspectRatio: string; durationS: number; pictures: InputImage[] }, fetchImpl: typeof fetch = fetch): Promise<{ id: string; pollingUrl: string }> {
   if (fake()) return { id: `fake_${Date.now()}`, pollingUrl: 'fake' };
+  const image = (im: InputImage) => ({ type: 'image_url', image_url: { url: dataUrl(im) } });
   const json = await call(fetchImpl, '/videos', {
     model: videoModel(), prompt: o.prompt, duration: o.durationS, aspect_ratio: o.aspectRatio,
-    frame_images: [{ type: 'image_url', image_url: { url: dataUrl(o.firstFrame) }, frame_type: 'first_frame' }],
+    ...(videoModel().startsWith('meta/muse-') ? { input_references: o.pictures.slice(0, 4).map(image) } : { frame_images: [{ ...image(o.pictures[0]!), frame_type: 'first_frame' }] }),
   });
   if (!json.id || !json.polling_url) throw new MediaError('The video model did not start a job.');
   return { id: String(json.id), pollingUrl: String(json.polling_url) };

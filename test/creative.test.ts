@@ -1,5 +1,11 @@
 /** The creative studio: Astra directs and reviews, a media model generates, the owner decides, Craft learns. */
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { createGateway, type Provider, type ProviderRequest } from '../src/core/ai/gateway.ts';
 import { placeholderPng } from '../src/core/ai/media.ts';
@@ -97,7 +103,8 @@ test('a video animates a chosen picture; it is collected when the render finishe
   const video = await requestVideo(mdb, 'demo', picture);
   await runCreative(mdb, gateway, 'demo', video, m.f);
   const start = m.calls.find((c) => c.url.endsWith('/videos'))!.body;
-  assert.equal(start.frame_images[0].frame_type, 'first_frame');
+  assert.equal(start.input_references.length, 3, 'the picture, then the product photo and logo: Muse takes references, not a first frame');
+  assert.equal(start.frame_images, undefined);
   assert.equal(start.duration, 30, 'clamped to what Muse Video 2 allows');
   assert.equal(start.model, 'meta/muse-video-2');
   assert.deepEqual(start.provider, { data_collection: 'deny' }, 'owners\' pictures go only to providers that do not train on them');
@@ -133,4 +140,56 @@ test('GPT-6.3 Astra is never used for pictures and videos, not even when escalat
     assert.deepEqual(escalationLadder(task), ['claude-opus-5-5']);
   }
   assert.deepEqual(escalationLadder('offers'), ['claude-opus-5-5', 'openai/gpt-6.3-astra'], 'other tasks keep the full ladder');
+});
+
+test('a one-minute video is made as four scenes, each charged once, retried once if it fails, and joined into one', async () => {
+  const ff = createRequire(import.meta.url)('ffmpeg-static') as string;
+  const dir = await mkdtemp(join(tmpdir(), 'craft-test-'));
+  // Real clips, one second each, with and without sound: every scene a different shade of grey, to check the order.
+  const clip = (n: number) => {
+    const out = join(dir, `${n}.mp4`);
+    execFileSync(ff, ['-y', '-v', 'error', '-f', 'lavfi', '-i', `color=c=0x${(n * 28).toString(16).padStart(2, '0').repeat(3)}:s=360x640:r=24:d=1`, ...(n % 2 ? ['-f', 'lavfi', '-i', 'sine=d=1', '-c:a', 'aac'] : []), '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', out]);
+    return readFileSync(out);
+  };
+  const scenes = Array.from({ length: 4 }, (_, i) => ({ shows: `Moment ${i + 1}`, motion: 'She turns the bag.', spoken: i === 0 ? 'Your laptop deserves better' : null }));
+  const director: Provider = { name: 'astra', serves: () => true, async complete(req) {
+    assert.match(req.user, /exactly 4 scenes of 15 seconds/);
+    return { provider: 'astra', model: req.model, output: { concept: 'One day', prompt: 'Ada, 30, in a green dress.', reference_ids: [], avoid: [], motion: null, duration_s: null, scenes }, usage: { input: 1, output: 1, cacheWrite: 0, cacheRead: 0 } };
+  } };
+  const started: any[] = [];
+  const f = (async (url: string, init: RequestInit = {}) => {
+    if (url.endsWith('/api/v1/videos')) { started.push(JSON.parse(String(init.body))); return Response.json({ id: 'x', polling_url: `https://openrouter.ai/api/v1/videos/job${started.length}` }, { status: 202 }); }
+    const n = Number(/job(\d+)/.exec(url)![1]);
+    if (url.includes('/content')) return new Response(new Uint8Array(clip(Number(/Moment (\d)/.exec(started[n - 1].prompt)![1]))), { headers: { 'content-type': 'video/mp4' } });
+    if (n === 3) return Response.json({ status: 'failed', error: { message: 'busy' } });
+    return Response.json({ status: 'completed', unsigned_urls: [`https://x/job${n}/content`], usage: { cost: 1.2 } });
+  }) as unknown as typeof fetch;
+
+  const picture = (await mdb.one<{ id: number }>("SELECT id FROM creatives WHERE client_id = 'demo' AND status = 'ready' AND kind = 'image' LIMIT 1"))!.id;
+  await assert.rejects(requestVideo(mdb, 'demo', picture, 120), /one of the video lengths/);
+  const before = (await mdb.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM ai_requests WHERE task = 'creative_video'"))!.n;
+  await p.billingDb.run('UPDATE plans SET ai_cap_usd_micro = 7000000');   // room for one one-minute video (about $4.80), not two
+  const video = await requestVideo(mdb, 'demo', picture, 60);
+  await assert.rejects(requestVideo(mdb, 'demo', picture, 60), /allowance for this month is too low/, 'videos still being made count against the allowance');
+  await runCreative(mdb, createGateway(mdb, [director]), 'demo', video, f);
+  // Two workers at once must not start, charge or join anything twice.
+  await Promise.all([pollRenders(mdb, f), pollRenders(mdb, f)]);
+  await Promise.all([pollRenders(mdb, f), pollRenders(mdb, f)]);
+  await pollRenders(mdb, f);
+
+  assert.equal(started.length, 5, 'four scenes and one retry');
+  assert.ok(started.every((s) => s.duration === 15 && /Ada, 30/.test(s.prompt) && s.input_references.length === 3));
+  assert.match(started[0].prompt, /Your laptop deserves better/);
+  const v = await mdb.one<any>('SELECT status, error, mime, data FROM creatives WHERE id = ?', [video]);
+  assert.deepEqual([v.status, v.error, v.mime], ['ready', null, 'video/mp4']);
+  assert.equal((await mdb.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM ai_requests WHERE task = 'creative_video'"))!.n - before, 4, 'each scene is charged once');
+  assert.equal((await mdb.one<{ n: number }>('SELECT COUNT(*)::int AS n FROM video_scenes'))!.n, 0, 'the scenes are cleared away');
+  const joined = join(dir, 'joined.mp4');
+  await writeFile(joined, v.data);
+  const info = spawnSync(ff, ['-i', joined]).stderr.toString();
+  assert.match(info, /Duration: 00:00:04/); assert.match(info, /720x1280/); assert.match(info, /Audio: aac/);
+  const shades = [...execFileSync(ff, ['-v', 'error', '-ss', '0.5', '-i', joined, '-vf', 'fps=1,scale=1:1,format=gray', '-f', 'rawvideo', '-'])];
+  assert.deepEqual(shades, [...shades].sort((a, b) => a - b), 'the scenes play in order');
+  assert.ok(new Set(shades).size === 4);
+  await rm(dir, { recursive: true });
 });

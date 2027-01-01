@@ -699,7 +699,7 @@ export async function makeVideoAction(form: FormData) {
   const s = await requireOwner();
   const campaign = str(form, 'campaign_id');
   try {
-    await media().requestVideo(s.clientId, Number(str(form, 'creative_id')));
+    await media().requestVideo(s.clientId, Number(str(form, 'creative_id')), amount(form, 'seconds') || null);
   } catch (err) {
     back(`/campaigns/${campaign}/studio`, err instanceof Error ? err.message : 'Could not start.');
   }

@@ -12,7 +12,8 @@ this repository.
 | `connections` | `/deploy/railway.connections.json` | 4400 | **No** |
 | `mobile` | `/deploy/railway.mobile.json` | 4300 | Yes: the Android app |
 
-The names matter: the addresses below use them.
+The names matter: the addresses below use them. If the website runs on Vercel instead of `web`, follow
+[vercel.md](vercel.md) too: it changes which services need a public address.
 
 ## 1. Before you start
 

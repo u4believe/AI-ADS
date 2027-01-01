@@ -7,9 +7,9 @@
 import type { Db } from '../../core/db.ts';
 import { serviceClient } from '../../platform/internal.ts';
 import { BannerError, logoOf, requestBanners, type BannerContext } from './banners.ts';
-import { CreativeError, decide, MAX_ASSET_BYTES, MAX_ASSETS, preferenceNotes, requestImages, requestVideo, type CreativeContext } from './creative.ts';
+import { CreativeError, decide, MAX_ASSET_BYTES, MAX_ASSETS, preferenceNotes, requestImages, requestVideo, VIDEO_LENGTHS, type CreativeContext } from './creative.ts';
 
-export { MAX_ASSET_BYTES, MAX_ASSETS };
+export { MAX_ASSET_BYTES, MAX_ASSETS, VIDEO_LENGTHS };
 import { deleteBytes, loadBytes, saveBytes } from './store.ts';
 import { commonSlis, pct, sli, type Sli } from '../../platform/slo.ts';
 
@@ -19,7 +19,7 @@ export interface MediaFile { mime: string; data: Buffer }
 export interface AssetInfo { id: number; kind: string; name: string | null; mime: string }
 export interface CreativeInfo {
   id: number; campaign_id: string; hook_id: string; platform: string; kind: 'image' | 'video'; status: string; review: any; decision: string | null;
-  error: string | null; source_creative_id: number | null; mime: string | null; created_at: string;
+  error: string | null; source_creative_id: number | null; mime: string | null; seconds: number | null; created_at: string;
 }
 export interface BannerSetInfo { id: number; status: string; headline: string; cta: string; brief_id: number | null; error: string | null; review: any; decision: string | null; created_at: string }
 
@@ -32,7 +32,8 @@ export interface MediaApi {
   /** What Craft has learned this owner likes, from their decisions. */
   preferenceNotes(clientId: string): Promise<string | null>;
   requestImages(clientId: string, o: { campaignId: string; hookId: string; platform: string; context: CreativeContext }): Promise<number[]>;
-  requestVideo(clientId: string, sourceCreativeId: number): Promise<number>;
+  /** seconds: one of VIDEO_LENGTHS, or null for Craft to decide. */
+  requestVideo(clientId: string, sourceCreativeId: number, seconds?: number | null): Promise<number>;
   creatives(clientId: string, f?: { campaignId?: string; kind?: 'image' | 'video'; ready?: boolean; accepted?: boolean }): Promise<CreativeInfo[]>;
   /** A finished picture or video; for a video, also the picture it animates. */
   creativeFile(clientId: string, id: number): Promise<(MediaFile & { kind: string; source: MediaFile | null }) | null>;
@@ -88,14 +89,14 @@ export class LocalMedia implements MediaApi {
   requestImages(clientId: string, o: { campaignId: string; hookId: string; platform: string; context: CreativeContext }) {
     return refuse(() => requestImages(this.db, clientId, o.campaignId, o.hookId, o.platform, o.context));
   }
-  requestVideo(clientId: string, sourceCreativeId: number) { return refuse(() => requestVideo(this.db, clientId, sourceCreativeId)); }
+  requestVideo(clientId: string, sourceCreativeId: number, seconds: number | null = null) { return refuse(() => requestVideo(this.db, clientId, sourceCreativeId, seconds)); }
   async creatives(clientId: string, f: { campaignId?: string; kind?: 'image' | 'video'; ready?: boolean; accepted?: boolean } = {}) {
     const where = ['client_id = ?']; const params: unknown[] = [clientId];
     if (f.campaignId) { where.push('campaign_id = ?'); params.push(f.campaignId); }
     if (f.kind) { where.push('kind = ?'); params.push(f.kind); }
     if (f.ready) where.push("status = 'ready'");
     if (f.accepted) where.push("decision = 'accepted'");
-    const rows = await this.db.all<any>(`SELECT id, campaign_id, hook_id, platform, kind, status, review, decision, error, source_creative_id, mime, created_at FROM creatives WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 200`, params);
+    const rows = await this.db.all<any>(`SELECT id, campaign_id, hook_id, platform, kind, status, review, decision, error, source_creative_id, mime, seconds, created_at FROM creatives WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 200`, params);
     return rows.map((r) => ({ ...r, id: Number(r.id), source_creative_id: r.source_creative_id === null ? null : Number(r.source_creative_id), created_at: iso(r.created_at) }));
   }
   async creativeFile(clientId: string, id: number) {
@@ -130,12 +131,12 @@ export class LocalMedia implements MediaApi {
   async slis(): Promise<Sli[]> {
     const c = await this.db.one<{ img: number; img_fast: number; vid: number; vid_fast: number }>(
       `SELECT COUNT(*) FILTER (WHERE kind = 'image')::int AS img, COUNT(*) FILTER (WHERE kind = 'image' AND status = 'ready' AND updated_at - created_at <= interval '3 minutes')::int AS img_fast,
-              COUNT(*) FILTER (WHERE kind = 'video')::int AS vid, COUNT(*) FILTER (WHERE kind = 'video' AND status = 'ready' AND updated_at - created_at <= interval '15 minutes')::int AS vid_fast
+              COUNT(*) FILTER (WHERE kind = 'video' AND COALESCE(seconds, 0) <= 30)::int AS vid, COUNT(*) FILTER (WHERE kind = 'video' AND COALESCE(seconds, 0) <= 30 AND status = 'ready' AND updated_at - created_at <= interval '15 minutes')::int AS vid_fast
          FROM creatives WHERE created_at > now() - interval '7 days' AND created_at < now() - interval '15 minutes'`);
     return [
       ...(await commonSlis(this.db, 'media', { worker: 'media' })),
       sli({ key: 'media.pictures', service: 'media', name: 'Pictures ready within 3 minutes', why: 'The studio feels broken.', value: pct(c!.img_fast, c!.img), unit: '%', target: 95, kind: 'min', window: '7 days', sample: c!.img }),
-      sli({ key: 'media.videos', service: 'media', name: 'Videos ready within 15 minutes', why: 'Video ads cannot be published.', value: pct(c!.vid_fast, c!.vid), unit: '%', target: 95, kind: 'min', window: '7 days', sample: c!.vid }),
+      sli({ key: 'media.videos', service: 'media', name: 'Short videos (up to 30 s) ready within 15 minutes', why: 'Video ads cannot be published.', value: pct(c!.vid_fast, c!.vid), unit: '%', target: 95, kind: 'min', window: '7 days', sample: c!.vid }),
     ];
   }
 }
@@ -154,7 +155,7 @@ export class HttpMedia implements MediaApi {
   async preferenceNotes(clientId: string) { return (await this.call<{ notes: string | null }>('POST', '/preferences', { clientId })).notes; }
   async logo(clientId: string) { const f = (await this.call<{ file: any }>('POST', '/logo', { clientId })).file; return f ? Buffer.from(f.data, 'base64') : null; }
   async requestImages(clientId: string, o: { campaignId: string; hookId: string; platform: string; context: CreativeContext }) { return (await this.call<{ ids: number[] }>('POST', '/creatives/images', { clientId, ...o })).ids; }
-  async requestVideo(clientId: string, sourceCreativeId: number) { return (await this.call<{ id: number }>('POST', '/creatives/video', { clientId, sourceCreativeId })).id; }
+  async requestVideo(clientId: string, sourceCreativeId: number, seconds: number | null = null) { return (await this.call<{ id: number }>('POST', '/creatives/video', { clientId, sourceCreativeId, seconds })).id; }
   async creatives(clientId: string, f: { campaignId?: string; kind?: 'image' | 'video'; ready?: boolean; accepted?: boolean } = {}) { return (await this.call<{ creatives: CreativeInfo[] }>('POST', '/creatives/list', { clientId, ...f })).creatives; }
   async creativeFile(clientId: string, id: number) {
     const f = (await this.call<{ file: any }>('POST', '/creatives/file', { clientId, id })).file;
