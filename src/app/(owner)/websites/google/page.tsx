@@ -50,12 +50,13 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
               <Field label={`Daily budget (${conn.currency ?? 'account currency'})`} hint="For all the chosen sites together."><input name="daily_budget" required inputMode="numeric" defaultValue={budget} className={small} /></Field>
               <Field label="Start date"><input name="start_date" type="date" required min={tomorrow} defaultValue={tomorrow} className={small} /></Field>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Where a tap goes">
-                <select name="destination" defaultValue={String(profile.converts_where ?? '').startsWith('website') ? 'website' : 'whatsapp'} className={small}><option value="whatsapp">Your WhatsApp</option><option value="website">Your website</option></select>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Where a tap goes" hint="Fill in only the box for your choice.">
+                <select name="destination" defaultValue={String(profile.converts_where ?? '').startsWith('website') ? 'website' : 'whatsapp'} className={small}><option value="whatsapp">Your WhatsApp chat</option><option value="channel">Your WhatsApp group, channel or Telegram</option><option value="website">Your website</option></select>
               </Field>
               <Field label="WhatsApp number" hint="With country code."><input name="whatsapp_number" placeholder="+234…" className={small} /></Field>
               <Field label="Website (https://…)"><input name="website_url" type="url" className={small} /></Field>
+              <Field label="Group, channel or Telegram link" hint="People who join cannot be counted per website, and Google may refuse group links."><input name="channel_url" placeholder="https://t.me/… or https://chat.whatsapp.com/…" className={small} /></Field>
             </div>
             <div><Button type="submit">Create the paused campaign</Button></div>
           </form>
@@ -72,8 +73,8 @@ export default async function RunOnGoogle({ searchParams }: { searchParams: Prom
           </div>
           {r.status === 'done' && (
             <div className="mt-3 text-sm">
-              <p className="text-muted">Each website has its own code. When someone messages you, the first message includes it — count them per site and enter the numbers in the <Link href="/websites/audit" className="underline">weekly check</Link>.</p>
-              <ul className="mt-2 flex flex-wrap gap-2">{r.settings.per_site.map((p: any) => <li key={p.domain} className="rounded-full border border-line px-3 py-1">{p.domain}: <span className="font-mono text-accent">{p.code}</span></li>)}</ul>
+              {r.settings.destination === 'channel' ? <p className="text-muted">Group, channel and Telegram links cannot carry a code, so compare the websites by clicks in the <Link href="/websites/audit" className="underline">weekly check</Link>.</p> : <><p className="text-muted">Each website has its own code. When someone messages you, the first message includes it — count them per site and enter the numbers in the <Link href="/websites/audit" className="underline">weekly check</Link>.</p>
+              <ul className="mt-2 flex flex-wrap gap-2">{r.settings.per_site.map((p: any) => <li key={p.domain} className="rounded-full border border-line px-3 py-1">{p.domain}: <span className="font-mono text-accent">{p.code}</span></li>)}</ul></>}
             </div>
           )}
         </Card>

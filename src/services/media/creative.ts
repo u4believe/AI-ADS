@@ -88,7 +88,7 @@ export const LEARN_SYSTEM = `From an owner's recent decisions on ad pictures and
 
 export async function referenceImages(q: Q, clientId: string): Promise<(InputImage & { id: number; kind: string; name: string | null })[]> {
   const rows = await q.all<{ id: number; kind: string; name: string | null; mime: string; data: Buffer | null; blob_key: string | null }>(
-    'SELECT id, kind, name, mime, data, blob_key FROM brand_assets WHERE client_id = ? ORDER BY created_at DESC LIMIT ?', [clientId, MAX_ASSETS]);
+    'SELECT id, kind, name, mime, data, blob_key FROM brand_assets WHERE client_id = ? AND kind <> \'graphic\' ORDER BY created_at DESC LIMIT ?', [clientId, MAX_ASSETS]);
   const out: (InputImage & { id: number; kind: string; name: string | null })[] = [];
   for (const r of rows) {
     const bytes = await loadBytes(r);
@@ -214,16 +214,18 @@ export async function runCreative(db: Db, gateway: Gateway, clientId: string, cr
     const named = refs.filter((r) => direction.reference_ids.includes(r.id));
     const used = named.length ? named : refs.slice(0, 4);
     let prompt = `${direction.prompt}\nAvoid: ${[...direction.avoid, 'any text or letters other than the real logo', 'plastic skin', 'extra fingers'].join('; ')}`;
-    let best: { media: MediaResult; review: z.infer<typeof ReviewOut> } | null = null;
+    let best: { media: MediaResult; review: z.infer<typeof ReviewOut> | null } | null = null;
     for (let attempt = 0; attempt <= MAX_REDOS; attempt++) {
       const media = await generateImage({ prompt, aspectRatio: aspect, references: used }, fetchImpl);
       await charge(db, clientId, c.campaign_id, 'creative_image', media, prompt);
+      // The check is a second opinion: if it fails, the finished picture is still kept rather than thrown away.
       const review = await gateway.generate({
         clientId, campaignId: c.campaign_id, task: 'creative_review', promptVersion: 'creative_review.v1', system: REVIEW_SYSTEM,
         user: `## THE SHOT ASKED FOR\n${direction.concept}\n${direction.prompt}\n\nThe first picture attached is the generated one; the rest are the owner's references.`,
-        images: [{ mime: media.mime, base64: media.data.toString('base64') }, ...used.slice(0, 4)], schema: ReviewOut, maxTokens: 2000,
-      });
-      const score = (r: z.infer<typeof ReviewOut>) => r.natural + r.brand_fit + r.matches_brief;
+        images: [{ mime: media.mime, base64: media.data.toString('base64') }, ...used.slice(0, 4)], schema: ReviewOut,
+      }).catch((err) => { console.error(`picture review skipped: ${err instanceof Error ? err.message : err}`); return null; });
+      if (!review) { best ??= { media, review: null }; break; }
+      const score = (r: z.infer<typeof ReviewOut> | null) => (r ? r.natural + r.brand_fit + r.matches_brief : 0);
       if (!best || score(review) > score(best.review)) best = { media, review };
       await db.run('UPDATE creatives SET attempts = attempts + 1 WHERE id = ?', [creativeId]);
       if (review.verdict === 'keep') break;

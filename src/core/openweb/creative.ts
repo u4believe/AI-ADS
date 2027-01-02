@@ -1,3 +1,4 @@
+import { destinationUrl, phoneDigits, type DestinationKind } from "./destination.ts";
 import { BENCHMARKS, CREATIVE_RULES, FREQUENCY, SIZES, type FormatId } from "./data.ts";
 
 export type CreativeInput = {
@@ -8,8 +9,9 @@ export type CreativeInput = {
   category?: string;
   /** Where the click goes. WhatsApp is the recommended default for SMEs. */
   destination: {
-    kind: "whatsapp" | "landing_page" | "call" | "instagram";
+    kind: DestinationKind;
     whatsappNumber?: string;
+    phoneNumber?: string;
     url?: string;
     prefilledMessage?: string;
   };
@@ -49,8 +51,7 @@ export type CreativeBrief = {
 };
 
 function waUrl(number: string, message?: string): string {
-  const digits = number.replace(/[^\d]/g, "");
-  const base = `https://wa.me/${digits}`;
+  const base = `https://wa.me/${phoneDigits(number)}`;
   return message ? `${base}?text=${encodeURIComponent(message)}` : base;
 }
 
@@ -85,24 +86,39 @@ export function buildCreativeBrief(input: CreativeInput): CreativeBrief {
   }
   // Hooks the owner already chose from Craft's campaign come first: they were written and scored for this customer.
   headlines.unshift(...(input.hooks ?? []).filter((h) => h.length <= 90).slice(0, 4));
-  if (tone === "urgent") headlines.push(`${input.offer} — this week only`);
-  if (tone === "premium") headlines.push(`${input.offer}, done properly`);
+  // One headline in the chosen way of speaking, near the top. No made-up deadlines or discounts.
+  const spoken = {
+    direct: `Order ${input.offer} today`,
+    warm: `You’ll love this: ${input.offer}`,
+    premium: `${input.offer}, done properly`,
+    urgent: `Don’t wait. Get ${input.offer} now`,
+  }[tone];
+  if (spoken.length <= 90) headlines.splice(1, 0, spoken);
 
   const ctas =
     input.destination.kind === "whatsapp"
       ? ["Chat on WhatsApp", "Message us now", "Send a WhatsApp"]
-      : input.destination.kind === "call"
-        ? ["Call now", "Speak to us"]
-        : ["See prices", "Order now", "Get a quote"];
+      : {
+          call: ["Call now", "Speak to us"],
+          whatsapp_group: ["Join our group", "Join on WhatsApp", "Get updates"],
+          telegram: ["Join on Telegram", "Open Telegram", "Get updates"],
+          instagram: ["See our page", "Follow us", "See more"],
+          landing_page: ["See prices", "Order now", "Get a quote"],
+        }[input.destination.kind];
 
+  const { kind, url, phoneNumber } = input.destination;
   const resolvedUrl =
-    input.destination.kind === "whatsapp" && input.destination.whatsappNumber
+    kind === "call"
+      ? phoneNumber ? `tel:+${phoneDigits(phoneNumber)}` : null
+      : kind !== "whatsapp"
+      ? url ? destinationUrl(kind, url) : null
+      : input.destination.whatsappNumber
       ? waUrl(
           input.destination.whatsappNumber,
           input.destination.prefilledMessage ??
             `Hi ${input.businessName}, I saw your ad about ${input.offer}.`,
         )
-      : input.destination.url ?? null;
+      : null;
 
   return {
     businessName: input.businessName,
@@ -142,9 +158,19 @@ export function buildCreativeBrief(input: CreativeInput): CreativeBrief {
       why:
         input.destination.kind === "whatsapp"
           ? "Click-to-WhatsApp is the single highest-leverage decision in the SME funnel — it removes the form, the page load and the trust gap at once."
-          : "A landing page adds a load step and a trust gap. Use WhatsApp unless there is a reason not to.",
-      testInstruction:
-        "Open the resolved URL on a real phone on mobile data, not on wifi, and confirm the chat opens with the prefilled message intact.",
+          : kind === "whatsapp_group" || kind === "telegram"
+          ? "People join and keep hearing from you, so one tap can lead to many sales. But you cannot see which website each person came from, and nobody asks to buy until you start the conversation."
+          : kind === "call"
+          ? "Best when people need to talk before they buy. Have someone ready to pick up while the ad runs."
+          : "A page adds a load step and a trust gap. Use WhatsApp unless there is a reason not to.",
+      testInstruction: {
+        whatsapp: "Open the link on a real phone on mobile data, not on wifi, and check that the chat opens with your message already typed.",
+        whatsapp_group: "Open the link on a phone that is not in the group yet, and check that it offers to join. If you reset the invite link, the banner stops working.",
+        telegram: "Open the link on a phone with Telegram and on one without it, and check that both show your channel, group or chat.",
+        call: "Tap the link on a real phone and check that it dials the right number.",
+        instagram: "Open the link on a real phone and check that it shows the right page.",
+        landing_page: "Open the link on a real phone on mobile data, not on wifi, and check how long the page takes to appear.",
+      }[kind],
     },
     designDirection: [
       `Faces lift engagement by roughly ${(CREATIVE_RULES.faceLiftLow * 100).toFixed(0)}–${(CREATIVE_RULES.faceLiftHigh * 100).toFixed(0)}% — use a real person where the offer allows.`,

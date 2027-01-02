@@ -5,7 +5,7 @@ const config: NextConfig = {
   serverExternalPackages: ['pg', '@anthropic-ai/sdk', 'ffmpeg-static'],
   poweredByHeader: false,
   // Files read while running, and the parts of the repository the website never uses (they would only add weight on Vercel).
-  outputFileTracingIncludes: { '/**': ['./migrations/**/*', './content/**/*', './assets/fonts/**/*'] },
+  outputFileTracingIncludes: { '/**': ['./migrations/**/*', './content/**/*', './assets/fonts/**/*', './public/banner/**/*'] },
   outputFileTracingExcludes: { '/**': ['./android/**/*', './data/**/*', './docs/**/*', './test/**/*', './deploy/**/*', './scripts/**/*', './.env*', './node_modules/ffmpeg-static/**/*', './*.png', './*.html', './*.zip'] },
   async headers() {
     return [

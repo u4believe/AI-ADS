@@ -9,7 +9,7 @@ import { useState } from 'react';
 const KEEP_AS_IS = 3 * 1024 * 1024;
 const LONGEST_SIDE = 2400;
 
-async function smaller(file: File): Promise<File> {
+export async function smaller(file: File): Promise<File> {
   if (file.size <= KEEP_AS_IS) return file;
   try {
     const img = await createImageBitmap(file, { imageOrientation: 'from-image' });

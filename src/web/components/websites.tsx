@@ -1,5 +1,6 @@
 /** Shared pieces of the Websites section: the step bar, and small formatters for ranges and lists. */
 import Link from 'next/link';
+import { LinkWait } from './button.tsx';
 
 export const STEPS = [
   { href: '/websites', label: 'Check sites' },
@@ -17,8 +18,8 @@ export function Steps({ current }: { current: (typeof STEPS)[number]['href'] }) 
     <nav aria-label="Steps" className="-mt-2 flex flex-wrap gap-2 text-sm">
       {STEPS.map((s, i) => (
         <Link key={s.href} href={s.href} aria-current={s.href === current ? 'step' : undefined}
-          className={`rounded-full border px-3 py-1.5 ${s.href === current ? 'border-brand bg-brand/15 text-ink' : 'border-line text-muted hover:text-ink'}`}>
-          <span className="mr-1.5 tabular-nums text-faint">{i + 1}</span>{s.label}
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 transition hover:border-ink ${s.href === current ? 'border-brand bg-brand/15 text-ink' : 'border-line text-muted hover:text-ink'}`}>
+          <span className="mr-1.5 tabular-nums text-faint">{i + 1}</span>{s.label}<LinkWait />
         </Link>
       ))}
     </nav>

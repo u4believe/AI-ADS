@@ -2,6 +2,7 @@
 /** The few pieces that need the browser. */
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { Button } from './button.tsx';
 
 /** Refreshes the page's server data every few seconds while a stage is being written. */
 export function AutoRefresh({ every = 3000 }: { every?: number }) {
@@ -98,10 +99,7 @@ export function ChooseThree({ children }: { children: React.ReactNode }) {
       {children}
       <div className="sticky bottom-20 mt-4 flex items-center justify-between gap-3 border-t border-line bg-page/95 py-3 backdrop-blur lg:bottom-0">
         <span className="text-sm text-muted">{count} of 3 chosen</span>
-        <button type="submit" disabled={count !== 3}
-          className="inline-flex items-center justify-center rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-on-ink hover:opacity-90 disabled:opacity-50">
-          Use these three angles
-        </button>
+        <Button type="submit" disabled={count !== 3}>Use these three angles</Button>
       </div>
     </div>
   );

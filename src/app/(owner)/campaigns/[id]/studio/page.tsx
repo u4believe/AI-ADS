@@ -23,7 +23,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
   const ads: any[] = campaign.copy_and_briefs?.ads ?? [];
   const hooks = new Map((await d.all<{ id: string; text: string }>('SELECT id, text FROM hooks WHERE campaign_id = ?', [id])).map((h) => [h.id, h.text]));
   const [assets, creatives, notes] = await Promise.all([
-    media().assets(s.clientId),
+    media().assets(s.clientId).then((list) => list.filter((a) => a.kind !== 'graphic')),
     media().creatives(s.clientId, { campaignId: id }).then((list) => list.slice().reverse()),   // oldest first
     media().preferenceNotes(s.clientId),
   ]);
@@ -53,7 +53,7 @@ export default async function Studio({ params, searchParams }: { params: Promise
               <li key={a.id} className="space-y-1">
                 <img src={`/api/creative/assets/${a.id}`} alt={a.name ?? KIND[a.kind]} className="aspect-square w-full rounded-lg border border-line object-cover" />
                 <div className="flex items-center justify-between gap-1 text-xs text-muted"><span className="truncate">{KIND[a.kind]}</span>
-                  <form action={deleteAssetAction}><input type="hidden" name="asset_id" value={a.id} /><input type="hidden" name="campaign_id" value={id} /><button className="hover:text-bad">Remove</button></form>
+                  <form action={deleteAssetAction}><input type="hidden" name="asset_id" value={a.id} /><input type="hidden" name="campaign_id" value={id} /><Button type="submit" variant="text" className="text-xs">Remove</Button></form>
                 </div>
               </li>
             ))}

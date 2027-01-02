@@ -67,3 +67,13 @@ h1, .serif { font-family: var(--font-display); font-weight: 500; letter-spacing:
 
 @keyframes crPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 .animate-soft-pulse { animation: crPulse 1.6s ease-in-out infinite; }
+
+/* Anything that can be clicked says so: a hand pointer, and a small press when tapped. */
+button:not(:disabled), summary, select, input[type="checkbox"], input[type="radio"], input[type="color"], input[type="file"], label:has(input[type="checkbox"], input[type="radio"], input[type="file"]) { cursor: pointer; }
+button:not(:disabled):active { opacity: 0.8; }
+a[href]:active { opacity: 0.7; }
+
+@keyframes linkWait { to { opacity: 1; } }
+.link-wait { opacity: 0; animation: linkWait 0.1s 0.15s forwards; }
+
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .transition { transition: none; } }

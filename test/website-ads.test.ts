@@ -1,10 +1,16 @@
 /** Website ads made easy: plain next step, message to the site, banners, Google Ads on chosen sites, simple weekly check. */
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { test } from 'node:test';
 import sharp from 'sharp';
 import { createGateway } from '../src/core/ai/gateway.ts';
 import { placeholderPng } from '../src/core/ai/media.ts';
-import { BANNER_SIZES, composeBanner, googlePictures, requestBanners, runBanners, TARGET_BYTES } from '../src/services/media/banners.ts';
+import { LocalMedia } from '../src/services/media/api.ts';
+import { animatedSize, BANNER_SIZES, googlePictures, previewBanner, requestBanners, runBanners } from '../src/services/media/banners.ts';
+import { cleanDesign, DEFAULT_DESIGN, EFFECTS, EMOJIS, FONTS, STYLES } from '../src/services/media/design.ts';
+import { HARD_LIMIT, readable, renderBanner, samplePhoto, TARGET_BYTES } from '../src/services/media/render.ts';
+import { destinationUrl } from '../src/core/openweb/destination.ts';
+import { buildCreativeBrief } from '../src/core/openweb/creative.ts';
 import { judge, pullWeek, recordResults, requestDisplay, runDisplay, siteCode, siteLink } from '../src/core/openweb/display.ts';
 import { nextStep, publisherMessage, ROUTE_PLAIN } from '../src/core/openweb/plain.ts';
 import { ROUTES } from '../src/core/openweb/data.ts';
@@ -31,7 +37,7 @@ test('one plain next step per site, every way of buying in a sentence, and a rea
 test('banners: every size from one photo, words drawn by Craft, each under the mobile target; Google\'s two pictures', async () => {
   const photo = await sharp({ create: { width: 1600, height: 900, channels: 3, background: '#a0602f' } }).png().toBuffer();
   for (const size of BANNER_SIZES) {
-    const b = await composeBanner(photo, size, 'Handmade leather totes for the office, ₦35,000', 'Chat on WhatsApp', placeholderPng('1:1'));
+    const b = (await renderBanner({ photo, size, headline: 'Handmade leather totes for the office, ₦35,000', cta: 'Chat on WhatsApp', design: DEFAULT_DESIGN, logo: placeholderPng('1:1') })).still!;
     const m = await sharp(b).metadata();
     assert.equal(`${m.width}x${m.height}`, size);
     assert.ok(b.length <= TARGET_BYTES, `${size} is ${b.length} bytes`);
@@ -48,6 +54,66 @@ test('a banner set is made by the worker: photo directed and checked, cut into e
   const sizes = (await p.mediaDb.all<{ size: string }>('SELECT size FROM banners WHERE set_id = ? ORDER BY size', [id])).map((r) => r.size);
   assert.deepEqual(sizes.sort(), [...BANNER_SIZES, 'google_landscape', 'google_square'].sort());
   assert.equal((await p.mediaDb.one<{ s: string }>('SELECT status AS s FROM banner_sets WHERE id = ?', [id]))!.s, 'ready');
+});
+
+test('every look draws every size from a detailed photo, and a moving banner keeps to Google\'s rules', async () => {
+  const photo = await samplePhoto();
+  const looks = Object.keys(STYLES), fonts = Object.keys(FONTS), moves = Object.keys(EFFECTS).filter((e) => e !== 'none');
+  await Promise.all(looks.map(async (style, i) => {
+    const design = cleanDesign({ style, font: fonts[i % fonts.length], colour: '#1d4ed8', graphics: ['emoji:fire', 'icon:chat'], badge: 'NEW IN', effect: moves[i % moves.length] });
+    for (const size of BANNER_SIZES) {
+      const b = await renderBanner({ photo, size, headline: 'Handmade leather totes, ₦35,000', cta: 'Chat on WhatsApp', design, logo: null });
+      assert.ok(b.still!.length <= TARGET_BYTES, `${style} ${size} is ${b.still!.length} bytes`);
+      const m = await sharp(b.animated!, { animated: true }).metadata();
+      assert.deepEqual([m.format, m.width, m.pageHeight], ['gif', ...size.split('x').map(Number)], `${style} ${size} moves`);
+      assert.ok(m.pages! > 1 && m.delay!.every((d) => d >= 200), 'at most 5 pictures a second');
+      assert.ok(m.loop! > 0 && m.loop! * m.delay!.reduce((a, d) => a + d, 0) <= 30_000, 'stops within 30 seconds');
+      assert.ok(b.animated!.length <= HARD_LIMIT);
+    }
+  }));
+  assert.deepEqual([readable('#ffd23f'), readable('#1d4ed8')], ['#141416', '#ffffff'], 'words stay readable on any colour');
+  for (const e of EMOJIS) assert.ok(existsSync(`public/banner/emoji/${e}.svg`), e);
+});
+
+test('only real design choices get through, and typed emojis never print as empty boxes', () => {
+  const d = cleanDesign({ style: 'constructor', colour: 'red"/><script>', font: '../../etc', graphics: ['emoji:../../.env', 'own:1;DROP', 'emoji:fire', 'emoji:fire', 'icon:cart', 'own:7'], badge: 'SALE 🔥 today only, hurry', effect: 'x' });
+  assert.deepEqual(d, { ...DEFAULT_DESIGN, graphics: ['emoji:fire', 'icon:cart'], badge: 'SALE today o' });
+});
+
+test('if the AI check of a finished photo fails, the banners are still made; the owner\'s own picture and photo are reused', async () => {
+  const good = fakeProvider();
+  const cutOff = { ...good, complete: async (r: any) => { if (r.task === 'creative_review') throw new Error('The creative_review output was cut off at 8000 tokens.'); return good.complete(r); } };
+  let drawn = 0;
+  const media = (async () => { drawn++; return Response.json({ data: [{ b64_json: (await samplePhoto()).toString('base64'), media_type: 'image/jpeg' }], usage: { cost: 0.05 } }); }) as unknown as typeof fetch;
+  const m = new LocalMedia(p.mediaDb);
+  const mine = await m.addAsset('demo', { kind: 'graphic', name: 'flower.png', mime: 'image/png', data: placeholderPng('1:1') });
+  const id = await requestBanners(p.mediaDb, 'demo', { briefId: null, headline: 'Office totes 🔥', cta: 'Join now', design: { style: 'bold', graphics: [`own:${mine.id}`], effect: 'bounce' } });
+  await runBanners(p.mediaDb, createGateway(p.mediaDb, [cutOff as any]), 'demo', id, media);
+  const set = (await m.bannerSets('demo')).find((x) => x.id === id)!;
+  assert.deepEqual([set.status, set.headline, set.design!.style, drawn], ['ready', 'Office totes', 'bold', 1], 'the paid photo is not thrown away');
+  assert.equal((await m.bannerFile('demo', id, animatedSize('300x250')))!.mime, 'image/gif');
+  const again = await requestBanners(p.mediaDb, 'demo', { briefId: null, sourceSetId: id, headline: 'A new look', cta: 'Join now', design: { style: 'card' } });
+  await runBanners(p.mediaDb, createGateway(p.mediaDb, [cutOff as any]), 'demo', again, media);
+  assert.deepEqual([(await m.bannerSets('demo')).find((x) => x.id === again)!.status, drawn], ['ready', 1], 'a new look on the same photo costs no AI');
+  assert.equal((await previewBanner(p.mediaDb, 'demo', { headline: 'Hi', cta: 'Go', size: '320x50', sourceSetId: again }))!.mime, 'image/jpeg');
+  assert.equal(await previewBanner(p.mediaDb, 'demo', { headline: 'Hi', cta: 'Go', size: '9000x9000' }), null);
+  await assert.rejects(requestBanners(p.mediaDb, 'someone_else', { briefId: null, sourceSetId: id, headline: 'Mine now', cta: 'Go' }), /your own/);
+  await assert.rejects(requestBanners(p.mediaDb, 'someone_else', { briefId: null, sourceSetId: null, headline: 'Mine now', cta: 'Go', design: { graphics: [`own:${mine.id}`] } }), /is gone/);
+});
+
+test('a tap can open a WhatsApp chat, group or channel, Telegram, Instagram, a page or a call', () => {
+  const link = (destination: any) => buildCreativeBrief({ businessName: 'Kemi', offer: 'Leather totes', destination }).destination.resolvedUrl;
+  assert.match(link({ kind: 'whatsapp', whatsappNumber: '0803 000 0000' })!, /^https:\/\/wa\.me\/2348030000000\?text=/, 'a local number gets its country code');
+  assert.equal(link({ kind: 'call', phoneNumber: '+234 803 000 0000' }), 'tel:+2348030000000');
+  for (const t of ['@kemibags', 'kemibags', 't.me/kemibags', 'https://t.me/kemibags']) assert.equal(link({ kind: 'telegram', url: t }), 'https://t.me/kemibags');
+  assert.equal(destinationUrl('telegram', 'https://t.me/+AbCdEf123'), 'https://t.me/+AbCdEf123', 'a private invite');
+  assert.equal(destinationUrl('whatsapp_group', 'https://chat.whatsapp.com/AbCdEfGhIjK'), 'https://chat.whatsapp.com/AbCdEfGhIjK');
+  assert.ok(destinationUrl('whatsapp_group', 'whatsapp.com/channel/0029Va12345'));
+  for (const [k, t] of [['telegram', 'https://evil.com/x'], ['whatsapp_group', 'https://wa.me/234803'], ['landing_page', 'javascript:alert(1)'], ['instagram', 'https://facebook.com/x']] as const) assert.throws(() => destinationUrl(k, t), /Give|Paste/);
+  const base = { sites: [], banner_set_id: 1, daily_budget: 1, start_date: 'x', destination: 'channel' as const };
+  assert.equal(siteLink({ ...base, channel_url: '@kemibags' }, 'punchng.com', 'P', 'Kemi'), 'https://t.me/kemibags');
+  assert.throws(() => siteLink(base, 'punchng.com', 'P', 'Kemi'), /invite link/);
+  assert.match(buildCreativeBrief({ businessName: 'Kemi', offer: 'Totes', tone: 'warm', destination: { kind: 'telegram' } }).copy.headlines[1], /love/);
 });
 
 test('each site gets its own code and link, so chats can be counted per site from WhatsApp alone', () => {

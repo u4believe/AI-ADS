@@ -1,11 +1,20 @@
-import { makeBannersAction, websiteCreativeAction } from '../../../../web/actions.ts';
+import { makeBannersAction, removeGraphicAction, websiteCreativeAction } from '../../../../web/actions.ts';
 import { BANNER_SIZES } from '../../../../services/media/banners.ts';
+import { cleanDesign, DEFAULT_DESIGN, DESIGN_FOR_TONE } from '../../../../services/media/design.ts';
 import { media } from '../../../../core/services.ts';
 import { AutoRefresh, CopyButton } from '../../../../web/components/client.tsx';
+import { BannerDesigner } from '../../../../web/components/banner-designer.tsx';
+import { DestinationFields } from '../../../../web/components/destination.tsx';
 import { Bullets, Steps } from '../../../../web/components/websites.tsx';
 import { Button, Card, ErrorFromQuery, Field, inputClass, Notice, Page, Pill } from '../../../../web/components/ui.tsx';
 import { latestWork } from '../../../../core/openweb/store.ts';
 import { db, requireOwner } from '../../../../web/server.ts';
+
+/** Each way of speaking, with an example, so the choice explains itself. */
+const TONES = {
+  direct: 'Straight to the point: “Order yours today”', warm: 'Friendly: “You’ll love this”',
+  premium: 'Classy: “Done properly”', urgent: 'Hurry up: “Don’t wait”',
+};
 
 const kb = (bytes: number) => `${Math.round(bytes / 1024)} KB`;
 
@@ -22,10 +31,16 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
          FROM campaigns c LEFT JOIN hooks h ON h.campaign_id = c.id WHERE c.client_id = ? GROUP BY c.id ORDER BY c.created_at DESC LIMIT 20`, [s.clientId]),
   ]);
   const b = saved?.output;
-  const [sets, kept] = await Promise.all([
+  const [sets, kept, graphics] = await Promise.all([
     media().bannerSets(s.clientId).then((list) => list.slice(0, 6).map((x) => ({ ...x, at: new Date(x.created_at).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) }))),
     media().creatives(s.clientId, { kind: 'image', ready: true, accepted: true }).then((list) => list.slice(0, 12)),
+    media().assets(s.clientId).then((list) => list.filter((a) => a.kind === 'graphic').map(({ id, name }) => ({ id, name }))),
   ]);
+  const photos = [
+    { value: '', label: 'A new photo', src: '/banner/sample.jpg' },
+    ...sets.filter((x) => x.status === 'ready').map((x) => ({ value: `set:${x.id}`, label: `From ${x.at}`, src: `/api/web-banners/${x.id}/google_square` })),
+    ...kept.map((k, n) => ({ value: `kept:${k.id}`, label: `Kept picture ${n + 1}`, src: `/api/creative/media/${k.id}` })),
+  ];
   const bannerPending = sets.some((x) => x.status === 'queued' || x.status === 'working');
   const i = saved?.input ?? {};
   const dest = i.destination ?? {};
@@ -39,24 +54,17 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
         <form action={websiteCreativeAction} className="grid gap-3 md:grid-cols-2">
           <Field label="What the ad sells, in a few words"><input name="offer" required maxLength={200} placeholder="e.g. Shea butter body cream, 500ml" defaultValue={i.offer ?? ''} className={inputClass} /></Field>
           <Field label="Price (₦, optional)"><input name="price_ngn" inputMode="numeric" defaultValue={i.price_ngn ?? ''} className={inputClass} /></Field>
-          <Field label="Where a tap goes">
-            <select name="destination_kind" defaultValue={dest.kind ?? 'whatsapp'} className={inputClass}>
-              <option value="whatsapp">WhatsApp chat</option><option value="landing_page">A web page</option><option value="call">A phone call</option><option value="instagram">Instagram</option>
-            </select>
+          <Field label="How the ad should sound" hint="Changes the headline ideas and the look Craft suggests first.">
+            <select name="tone" defaultValue={i.tone ?? 'direct'} className={inputClass}>{Object.entries(TONES).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
           </Field>
-          <Field label="WhatsApp number" hint="For WhatsApp: with country code, e.g. +234 803 000 0000."><input name="whatsapp_number" defaultValue={dest.whatsapp_number ?? ''} className={inputClass} /></Field>
-          <Field label="Web or Instagram address" hint="For a web page or Instagram."><input name="url" type="url" placeholder="https://" defaultValue={dest.url ?? ''} className={inputClass} /></Field>
-          <Field label="First message, already typed for them (optional)"><input name="prefilled_message" maxLength={300} placeholder="Hi, I saw your ad. Is the 500ml still available?" defaultValue={dest.prefilled_message ?? ''} className={inputClass} /></Field>
-          <Field label="Tone">
-            <select name="tone" defaultValue={i.tone ?? 'direct'} className={inputClass}><option value="direct">Direct</option><option value="warm">Warm</option><option value="premium">Premium</option><option value="urgent">Urgent</option></select>
-          </Field>
+          <DestinationFields key={saved?.id ?? 'new'} initial={dest} />
           <Field label="Start from the hooks you starred in" hint="Optional: your best hooks become the first headlines.">
             <select name="campaign_id" defaultValue={i.campaign_id ?? ''} className={inputClass}>
               <option value="">No campaign</option>
               {campaigns.map((c) => <option key={c.id} value={c.id} disabled={!c.starred}>{c.label}{c.starred ? ` (${c.starred} starred)` : ' (no starred hooks yet)'}</option>)}
             </select>
           </Field>
-          <div className="md:col-span-2"><Button type="submit">Write the brief</Button></div>
+          <div className="md:col-span-2"><Button type="submit" busy="Writing your brief…">Write the brief</Button></div>
         </form>
       </Card>
 
@@ -65,36 +73,31 @@ export default async function CreativeBrief({ searchParams }: { searchParams: Pr
       {b && (
         <>
           <Card>
-            <h3 className="font-semibold text-ink">Make the banners</h3>
-            <p className="mt-1 text-sm text-muted">Craft makes every banner size from one photo, with your headline, button and logo added cleanly (no AI-garbled text), each small enough to load fast on mobile data. Add your logo and product photos in a campaign's “Pictures and videos” page first for the best result.</p>
-            <form action={makeBannersAction} className="mt-4 grid gap-3 md:grid-cols-3">
-              <input type="hidden" name="brief_id" value={saved!.id} />
-              <Field label="Headline on the banner"><input name="headline" required maxLength={90} defaultValue={b.copy.headlines[0] ?? ''} className={inputClass} /></Field>
-              <Field label="Button"><input name="cta" required maxLength={24} defaultValue={b.copy.ctas[0] ?? 'Chat on WhatsApp'} className={inputClass} /></Field>
-              <Field label="Photo">
-                <select name="source_creative_id" className={inputClass}>
-                  <option value="">Make a new photo for these banners</option>
-                  {kept.map((k, i) => <option key={k.id} value={k.id}>Use a picture you kept ({i + 1})</option>)}
-                </select>
-              </Field>
-              <div className="md:col-span-3"><Button type="submit">Make banners</Button></div>
-            </form>
+            <h3 id="banners" className="scroll-mt-6 font-semibold text-ink">Design your banners</h3>
+            <p className="mt-1 text-sm text-muted">Pick a look and make it yours. What you see is what you get, in every size, light enough to load fast on mobile data. Your logo is added by itself once you upload it in a campaign’s “Pictures and videos” page.</p>
+            <BannerDesigner key={saved!.id} briefId={saved!.id} headlines={b.copy.headlines} ctas={b.copy.ctas} photos={photos} own={graphics} sizes={BANNER_SIZES} action={makeBannersAction} removeGraphic={removeGraphicAction}
+              initial={cleanDesign({ ...DEFAULT_DESIGN, ...DESIGN_FOR_TONE[i.tone ?? 'direct'] })} />
             {sets.map((x) => (
               <div key={x.id} className="mt-5 border-t border-line pt-4">
                 <p className="text-sm text-ink">{x.headline} <span className="text-muted">· {x.at}</span></p>
                 {x.status === 'ready' ? (
                   <>
                     {x.review?.summary && <p className="text-xs text-muted">{x.review.summary}</p>}
-                    <div className="mt-3 flex flex-wrap items-start gap-3">
-                      {BANNER_SIZES.map((size) => (
-                        <a key={size} href={`/api/web-banners/${x.id}/${size}?download=1`} className="text-center text-xs text-muted hover:text-ink">
-                          <img src={`/api/web-banners/${x.id}/${size}`} alt={`Banner ${size}`} style={{ width: Math.min(Number(size.split('x')[0]), 300) }} className="rounded border border-line" />
-                          <span className="mt-1 block">{size} · download</span>
-                        </a>
-                      ))}
-                    </div>
+                    {[x.sizes.filter((z) => BANNER_SIZES.includes(z)), x.sizes.filter((z) => z.endsWith('_animated'))].map((list, moving) => list.length > 0 && (
+                      <div key={moving} className="mt-3">
+                        {x.sizes.some((z) => z.endsWith('_animated')) && <p className="text-xs font-semibold text-ink">{moving ? 'Moving (GIF)' : 'Still (JPG)'}</p>}
+                        <div className="mt-1.5 flex flex-wrap items-start gap-3">
+                          {BANNER_SIZES.filter((z) => list.includes(moving ? `${z}_animated` : z)).map((size) => (
+                            <a key={size} href={`/api/web-banners/${x.id}/${size}${moving ? '_animated' : ''}?download=1`} className="group text-center text-xs text-muted hover:text-ink">
+                              <img src={`/api/web-banners/${x.id}/${size}${moving ? '_animated' : ''}`} alt={`Banner ${size}`} loading="lazy" style={{ width: Math.min(Number(size.split('x')[0]), 300) }} className="rounded border border-line transition group-hover:border-ink group-hover:shadow-lg" />
+                              <span className="mt-1 block underline decoration-line-strong underline-offset-4 group-hover:decoration-ink">{size} · download</span>
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
                   </>
-                ) : <p className="mt-2 text-sm text-muted">{x.status === 'failed' ? `Could not make these: ${x.error}` : 'Making the banners…'}</p>}
+                ) : <p className="mt-2 text-sm text-muted">{x.status === 'failed' ? `Could not make these: ${/tokens|schema|format/.test(x.error ?? '') ? 'something went wrong on our side. Please try again.' : x.error}` : 'Making the banners…'}</p>}
               </div>
             ))}
           </Card>

@@ -12,6 +12,7 @@
  */
 import { connections, media } from '../services.ts';
 import type { Db } from '../db.ts';
+import { destinationUrl, phoneDigits } from './destination.ts';
 import { gaCall, PublishError } from '../publish.ts';
 import { open } from '../secrets.ts';
 
@@ -20,9 +21,11 @@ export interface DisplaySettings {
   banner_set_id: number;
   daily_budget: number;
   start_date: string;
-  destination: 'whatsapp' | 'website';
+  /** channel: a WhatsApp group or channel, or Telegram. Those links carry no code, so joins cannot be counted per site. */
+  destination: 'whatsapp' | 'website' | 'channel';
   whatsapp_number?: string;
   website_url?: string;
+  channel_url?: string;
 }
 
 /** A short code per site (e.g. PUNCH), used in its WhatsApp link so chats can be counted per site. */
@@ -34,13 +37,20 @@ export function siteCode(domain: string, taken: Set<string>): string {
   return code;
 }
 
+/** A WhatsApp group or channel link, or a Telegram link or @name. */
+export function channelLink(typed: string): string {
+  try { return destinationUrl(/whatsapp\.com/i.test(typed) ? 'whatsapp_group' : 'telegram', typed); }
+  catch { throw new PublishError('Give your WhatsApp group or channel invite link, or your Telegram link or @name.'); }
+}
+
 /** Where each site's ad sends people: its own WhatsApp first message with the site's code, or the site tagged in the website link. */
 export function siteLink(s: DisplaySettings, domain: string, code: string, businessName: string): string {
   if (s.destination === 'whatsapp') {
-    const n = (s.whatsapp_number ?? '').replace(/[^\d]/g, '');
+    const n = phoneDigits(s.whatsapp_number ?? '');
     if (n.length < 8) throw new PublishError('Give the WhatsApp number people should message, with country code.');
     return `https://wa.me/${n}?text=${encodeURIComponent(`Hi ${businessName}, I saw your ad (ref ${code})`)}`;
   }
+  if (s.destination === 'channel') return channelLink(s.channel_url ?? '');
   if (!s.website_url || !/^https:\/\//.test(s.website_url)) throw new PublishError('Give your website address, starting with https://.');
   const u = new URL(s.website_url);
   u.searchParams.set('utm_source', domain); u.searchParams.set('utm_medium', 'display'); u.searchParams.set('utm_campaign', 'craft'); u.searchParams.set('utm_content', code.toLowerCase());

@@ -3,6 +3,7 @@
  * Every server action checks the session itself: actions are reachable by direct POST.
  * The business always comes from the session, never from the form.
  */
+import type { BannerDesign } from '../services/media/design.ts';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
@@ -513,7 +514,9 @@ export async function websiteCreativeAction(form: FormData) {
   const input = defined({
     offer: str(form, 'offer'), price_ngn: amount(form, 'price_ngn'), tone: str(form, 'tone') || undefined, campaign_id: str(form, 'campaign_id') || undefined,
     destination: defined({ kind, whatsapp_number: kind === 'whatsapp' ? str(form, 'whatsapp_number') || undefined : undefined,
-      url: kind === 'landing_page' || kind === 'instagram' ? str(form, 'url') || undefined : undefined, prefilled_message: str(form, 'prefilled_message') || undefined }),
+      phone_number: kind === 'call' ? str(form, 'phone_number') || undefined : undefined,
+      url: kind === 'whatsapp' || kind === 'call' ? undefined : str(form, 'url') || undefined,
+      prefilled_message: kind === 'whatsapp' ? str(form, 'prefilled_message') || undefined : undefined }),
   });
   const out = await asOwner(s, 'creative_brief_build', input);
   if (!out.ok) back('/websites/creative', out.message);
@@ -748,17 +751,27 @@ export async function publishAction(form: FormData) {
 
 // ---- Website ads: banners, Google Ads on chosen sites, and the weekly per-site check ------------------------------
 
+export async function removeGraphicAction(id: number) {
+  const s = await requireOwner();
+  const a = (await media().assets(s.clientId)).find((x) => x.id === Number(id) && x.kind === 'graphic');
+  if (a) await media().deleteAsset(s.clientId, a.id);
+}
+
 export async function makeBannersAction(form: FormData) {
   const s = await requireOwner();
   const { bannerContext } = await import('../core/studio.ts');
   try {
     const briefId = Number(str(form, 'brief_id')) || null;
-    await media().requestBanners(s.clientId, { briefId, sourceCreativeId: Number(str(form, 'source_creative_id')) || null,
-      headline: str(form, 'headline'), cta: str(form, 'cta'), context: await bannerContext(await db(), s.clientId, briefId) });
+    // The photo: an earlier picture the owner kept (kept:<id>), the photo of an earlier set (set:<id>), or a new one.
+    const [from, n] = str(form, 'photo').split(':');
+    await media().requestBanners(s.clientId, { briefId, sourceCreativeId: from === 'kept' ? Number(n) || null : null, sourceSetId: from === 'set' ? Number(n) || null : null,
+      headline: str(form, 'headline'), cta: str(form, 'cta'),
+      design: { style: str(form, 'style'), colour: str(form, 'colour'), font: str(form, 'font'), effect: str(form, 'effect'), focus: str(form, 'focus'), badge: str(form, 'badge'), graphics: form.getAll('graphics').map(String) } as Partial<BannerDesign>,
+      context: await bannerContext(await db(), s.clientId, briefId) });
   } catch (err) {
-    back('/websites/creative', err instanceof Error ? err.message : 'Could not start.');
+    back(`/websites/creative?id=${Number(str(form, 'brief_id')) || ''}`, err instanceof Error ? err.message : 'Could not start.');
   }
-  redirect('/websites/creative?banners=1');
+  redirect(`/websites/creative?id=${Number(str(form, 'brief_id')) || ''}&banners=1#banners`);
 }
 
 export async function publishDisplayAction(form: FormData) {
@@ -768,7 +781,8 @@ export async function publishDisplayAction(form: FormData) {
     await requestDisplay(await db(), s.clientId, {
       sites: form.getAll('sites').map(String).filter(Boolean).slice(0, 20), banner_set_id: Number(str(form, 'banner_set_id')),
       daily_budget: Number(str(form, 'daily_budget').replace(/[^\d.]/g, '')), start_date: str(form, 'start_date'),
-      destination: str(form, 'destination') === 'website' ? 'website' : 'whatsapp', whatsapp_number: str(form, 'whatsapp_number') || undefined, website_url: str(form, 'website_url') || undefined,
+      destination: str(form, 'destination') === 'website' ? 'website' : str(form, 'destination') === 'channel' ? 'channel' : 'whatsapp',
+      whatsapp_number: str(form, 'whatsapp_number') || undefined, website_url: str(form, 'website_url') || undefined, channel_url: str(form, 'channel_url') || undefined,
     });
   } catch (err) {
     back('/websites/google', err instanceof Error ? err.message : 'Could not start.');

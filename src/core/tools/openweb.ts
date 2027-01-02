@@ -4,6 +4,7 @@
  * audit, and — for direct publisher bookings only — escrow released against measured delivery.
  * The checks and scoring come from the craft-ads-mcp design (see docs/open-web.md); here they run behind Craft's gate.
  */
+import { DestinationError, DESTINATIONS } from '../openweb/destination.ts';
 import { z } from 'zod';
 import { benchmarkForBusiness } from '../adresults/benchmarks.ts';
 import { learning } from '../services.ts';
@@ -208,9 +209,10 @@ export const openWebTools = [
       price_ngn: z.number().positive().optional(),
       category: z.string().max(80).optional(),
       destination: z.object({
-        kind: z.enum(['whatsapp', 'landing_page', 'call', 'instagram']),
+        kind: z.enum(DESTINATIONS).describe('whatsapp is a one-to-one chat; whatsapp_group is a group or channel invite link.'),
         whatsapp_number: z.string().regex(/^\+?[\d\s-]{8,20}$/).optional(),
-        url: z.string().url().optional(),
+        phone_number: z.string().regex(/^\+?[\d\s-]{8,20}$/).optional().describe('For call.'),
+        url: z.string().trim().min(2).max(500).optional().describe('The link or @name for whatsapp_group, telegram, landing_page and instagram.'),
         prefilled_message: z.string().max(300).optional(),
       }),
       routes: z.array(z.enum(ROUTE_IDS)).optional(),
@@ -227,11 +229,16 @@ export const openWebTools = [
         if (!rows.length && !(await ctx.q.one('SELECT 1 FROM campaigns WHERE id = ? AND client_id = ?', [i.campaign_id, ctx.caller.clientId]))) throw new Refusal(`No campaign ${i.campaign_id} for this business.`);
         hooks = rows.map((r) => r.text);
       }
-      return buildCreativeBrief({
-        businessName: String(p.business_name ?? 'Your business'), offer: i.offer, priceNgn: i.price_ngn, category: i.category, hooks,
-        destination: { kind: i.destination.kind, whatsappNumber: i.destination.whatsapp_number, url: i.destination.url, prefilledMessage: i.destination.prefilled_message },
-        routes: i.routes, tone: i.tone, includePriorityThree: i.include_priority_three,
-      });
+      try {
+        return buildCreativeBrief({
+          businessName: String(p.business_name ?? 'Your business'), offer: i.offer, priceNgn: i.price_ngn, category: i.category, hooks,
+          destination: { kind: i.destination.kind, whatsappNumber: i.destination.whatsapp_number, phoneNumber: i.destination.phone_number, url: i.destination.url, prefilledMessage: i.destination.prefilled_message },
+          routes: i.routes, tone: i.tone, includePriorityThree: i.include_priority_three,
+        });
+      } catch (err) {
+        if (err instanceof DestinationError) throw new Refusal(err.message);
+        throw err;
+      }
     },
   }),
 

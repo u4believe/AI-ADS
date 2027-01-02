@@ -6,7 +6,8 @@
  */
 import type { Db } from '../../core/db.ts';
 import { serviceClient } from '../../platform/internal.ts';
-import { BannerError, logoOf, requestBanners, type BannerContext } from './banners.ts';
+import { BannerError, logoOf, previewBanner, requestBanners, type BannerContext, type BannerRequest, type PreviewRequest } from './banners.ts';
+import type { BannerDesign } from './design.ts';
 import { CreativeError, decide, MAX_ASSET_BYTES, MAX_ASSETS, preferenceNotes, requestImages, requestVideo, VIDEO_LENGTHS, type CreativeContext } from './creative.ts';
 
 export { MAX_ASSET_BYTES, MAX_ASSETS, VIDEO_LENGTHS };
@@ -21,7 +22,10 @@ export interface CreativeInfo {
   id: number; campaign_id: string; hook_id: string; platform: string; kind: 'image' | 'video'; status: string; review: any; decision: string | null;
   error: string | null; source_creative_id: number | null; mime: string | null; seconds: number | null; created_at: string;
 }
-export interface BannerSetInfo { id: number; status: string; headline: string; cta: string; brief_id: number | null; error: string | null; review: any; decision: string | null; created_at: string }
+export interface BannerSetInfo { id: number; status: string; headline: string; cta: string; brief_id: number | null; error: string | null; review: any; decision: string | null; created_at: string; design: BannerDesign | null; /** Every file made: a size, or a size ending in _animated. */ sizes: string[] }
+
+/** Pictures an owner may keep for banners, apart from the studio's reference pictures. */
+export const MAX_GRAPHICS_KEPT = 20;
 
 export interface MediaApi {
   assets(clientId: string): Promise<AssetInfo[]>;
@@ -39,7 +43,8 @@ export interface MediaApi {
   creativeFile(clientId: string, id: number): Promise<(MediaFile & { kind: string; source: MediaFile | null }) | null>;
   decide(clientId: string, id: number, decision: 'accepted' | 'rejected', reason?: string | null): Promise<void>;
   markUsed(clientId: string, ids: number[]): Promise<void>;
-  requestBanners(clientId: string, o: { briefId: number | null; sourceCreativeId?: number | null; headline: string; cta: string; context?: BannerContext }): Promise<number>;
+  requestBanners(clientId: string, o: BannerRequest): Promise<number>;
+  previewBanner(clientId: string, o: PreviewRequest): Promise<MediaFile | null>;
   bannerSets(clientId: string, f?: { ready?: boolean }): Promise<BannerSetInfo[]>;
   bannerFile(clientId: string, setId: number, size: string): Promise<MediaFile | null>;
   acceptBannerSet(clientId: string, setId: number): Promise<void>;
@@ -65,11 +70,12 @@ export class LocalMedia implements MediaApi {
     return this.db.all<AssetInfo>('SELECT id, kind, name, mime FROM brand_assets WHERE client_id = ? ORDER BY created_at DESC', [clientId]);
   }
   async addAsset(clientId: string, a: { kind: string; name: string | null; mime: string; data: Buffer }) {
-    if (!['logo', 'product', 'screenshot', 'other'].includes(a.kind)) throw new MediaRefusal('Choose what the picture is.');
+    if (!['logo', 'product', 'screenshot', 'other', 'graphic'].includes(a.kind)) throw new MediaRefusal('Choose what the picture is.');
     if (!['image/png', 'image/jpeg', 'image/webp'].includes(a.mime)) throw new MediaRefusal('Use a PNG, JPEG or WebP picture.');
     if (a.data.length > MAX_ASSET_BYTES) throw new MediaRefusal('That picture is over 5 MB.');
-    const have = (await this.db.one<{ n: number }>('SELECT COUNT(*)::int AS n FROM brand_assets WHERE client_id = ?', [clientId]))!.n;
-    if (have >= MAX_ASSETS) throw new MediaRefusal(`You can keep up to ${MAX_ASSETS} reference pictures. Remove one first.`);
+    const have = (await this.db.one<{ n: number }>("SELECT COUNT(*)::int AS n FROM brand_assets WHERE client_id = ? AND (kind = 'graphic') = ?", [clientId, a.kind === 'graphic']))!.n;
+    if (a.kind === 'graphic' && have >= MAX_GRAPHICS_KEPT) throw new MediaRefusal(`You can keep up to ${MAX_GRAPHICS_KEPT} banner pictures. Remove one first.`);
+    if (a.kind !== 'graphic' && have >= MAX_ASSETS) throw new MediaRefusal(`You can keep up to ${MAX_ASSETS} reference pictures. Remove one first.`);
     const s = await saveBytes(clientId, a.mime, a.data);
     const row = await this.db.one<{ id: number }>('INSERT INTO brand_assets (client_id, kind, name, mime, data, blob_key) VALUES (?,?,?,?,?,?) RETURNING id',
       [clientId, a.kind, a.name?.slice(0, 120) ?? null, a.mime, s.data, s.blob_key]);
@@ -112,11 +118,13 @@ export class LocalMedia implements MediaApi {
   async markUsed(clientId: string, ids: number[]) {
     for (const id of ids) await this.db.run('UPDATE creatives SET used = true WHERE client_id = ? AND id = ?', [clientId, id]);
   }
-  requestBanners(clientId: string, o: { briefId: number | null; sourceCreativeId?: number | null; headline: string; cta: string; context?: BannerContext }) {
+  previewBanner(clientId: string, o: PreviewRequest) { return previewBanner(this.db, clientId, o); }
+  requestBanners(clientId: string, o: BannerRequest) {
     return refuse(() => requestBanners(this.db, clientId, o));
   }
   async bannerSets(clientId: string, f: { ready?: boolean } = {}) {
-    const rows = await this.db.all<any>(`SELECT id, status, headline, cta, brief_id, error, review, decision, created_at FROM banner_sets WHERE client_id = ?${f.ready ? " AND status = 'ready'" : ''} ORDER BY created_at DESC LIMIT 50`, [clientId]);
+    const rows = await this.db.all<any>(`SELECT id, status, headline, cta, brief_id, error, review, decision, created_at, context->'design' AS design,
+      ARRAY(SELECT b.size FROM banners b WHERE b.set_id = banner_sets.id) AS sizes FROM banner_sets WHERE client_id = ?${f.ready ? " AND status = 'ready'" : ''} ORDER BY created_at DESC LIMIT 50`, [clientId]);
     return rows.map((r) => ({ ...r, id: Number(r.id), brief_id: r.brief_id === null ? null : Number(r.brief_id), created_at: iso(r.created_at) }));
   }
   async bannerFile(clientId: string, setId: number, size: string) {
@@ -163,7 +171,8 @@ export class HttpMedia implements MediaApi {
   }
   async decide(clientId: string, id: number, decision: 'accepted' | 'rejected', reason?: string | null) { await this.call('POST', '/creatives/decide', { clientId, id, decision, reason }); }
   async markUsed(clientId: string, ids: number[]) { await this.call('POST', '/creatives/used', { clientId, ids }); }
-  async requestBanners(clientId: string, o: { briefId: number | null; sourceCreativeId?: number | null; headline: string; cta: string; context?: BannerContext }) { return (await this.call<{ id: number }>('POST', '/banners/request', { clientId, ...o })).id; }
+  async previewBanner(clientId: string, o: PreviewRequest) { return file((await this.call<{ file: any }>('POST', '/banners/preview', { clientId, ...o })).file); }
+  async requestBanners(clientId: string, o: BannerRequest) { return (await this.call<{ id: number }>('POST', '/banners/request', { clientId, ...o })).id; }
   async bannerSets(clientId: string, f: { ready?: boolean } = {}) { return (await this.call<{ sets: BannerSetInfo[] }>('POST', '/banners/list', { clientId, ...f })).sets; }
   async bannerFile(clientId: string, setId: number, size: string) { return file((await this.call<{ file: any }>('POST', '/banners/file', { clientId, setId, size })).file); }
   async acceptBannerSet(clientId: string, setId: number) { await this.call('POST', '/banners/accept', { clientId, setId }); }

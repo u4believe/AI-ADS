@@ -92,21 +92,8 @@ export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warn' | '
   return <div role={tone === 'bad' ? 'alert' : 'status'} className={`rounded-xl border px-4 py-3 text-sm leading-relaxed ${tones[tone]}`}>{children}</div>;
 }
 
-const buttonBase = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-[18px] py-2.5 text-sm font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2 focus-visible:ring-offset-page disabled:cursor-not-allowed disabled:opacity-40';
-export const buttonClass = {
-  primary: `${buttonBase} bg-ink text-on-ink hover:opacity-90`,
-  accent: `${buttonBase} bg-ink text-on-ink hover:opacity-90`,
-  secondary: `${buttonBase} border border-line bg-card text-ink hover:border-ink`,
-  danger: `${buttonBase} bg-[#b83a2d] text-[#fff] hover:opacity-90`,
-};
-
-export function Button({ children, variant = 'primary', className = '', ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: keyof typeof buttonClass }) {
-  return <button className={`${buttonClass[variant]} ${className}`} {...rest}>{children}</button>;
-}
-
-export function ButtonLink({ href, children, variant = 'primary', className = '' }: { href: string; children: React.ReactNode; variant?: keyof typeof buttonClass; className?: string }) {
-  return <Link href={href} className={`${buttonClass[variant]} ${className}`}>{children}</Link>;
-}
+export { buttonClass } from './button-class.ts';
+export { Button, ButtonLink } from './button.tsx';
 
 export const inputClass = 'w-full rounded-[10px] border border-line-strong bg-paper px-3 py-2.5 text-base text-ink placeholder:text-faint focus:border-ink focus:bg-card focus:outline-none';
 

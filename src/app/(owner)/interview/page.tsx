@@ -47,7 +47,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
         </Card>
         {!from && (
           <form action={skipFollowupsAction} className="text-right">
-            <button type="submit" className="text-sm text-muted hover:text-ink">Skip the rest and continue</button>
+            <Button type="submit" variant="text">Skip the rest and continue</Button>
           </form>
         )}
       </Page>
@@ -127,7 +127,7 @@ export default async function Interview({ searchParams }: { searchParams: Promis
         )}
         {requiredDone && rounds < MAX_ROUNDS && (
           <form action={askMoreFollowupsAction}>
-            <button type="submit" className="text-sm text-muted hover:text-ink">{followups.length ? 'Changed your answers? Ask me new questions' : 'Ask me a few questions about my business'}</button>
+            <Button type="submit" variant="text">{followups.length ? 'Changed your answers? Ask me new questions' : 'Ask me a few questions about my business'}</Button>
           </form>
         )}
         {next}

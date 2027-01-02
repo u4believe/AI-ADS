@@ -229,7 +229,7 @@ export function createGateway(db: Db, providers: Provider[], opts: RoutingOption
       for (const { provider, model, escalated } of routes) {
         const input = { system: req.system, user: req.user, model };
         try {
-          const result = await provider.complete({ task: req.task, model, system: req.system, user: req.user, ...(req.images?.length ? { images: req.images } : {}), schema: req.schema, maxTokens: req.maxTokens ?? 16000 });
+          const result = await provider.complete({ task: req.task, model, system: req.system, user: req.user, ...(req.images?.length ? { images: req.images } : {}), schema: req.schema, maxTokens: Math.max(req.maxTokens ?? 16000, MIN_TOKENS) });
           const parsed = req.schema.safeParse(result.output);
           const cost = result.costUsdMicro ?? costMicroUsd(PRICES[result.model] ? result.model : model, result.usage);
           // The log row and the ledger entry are written together: no request is ever charged without a record, or recorded without a charge.
@@ -270,6 +270,9 @@ export function createGateway(db: Db, providers: Provider[], opts: RoutingOption
     },
   };
 }
+
+/** A model's thinking counts toward its limit, so a small one cuts answers off. Only what is used is paid for. */
+const MIN_TOKENS = 8000;
 
 const errText = (err: unknown) => (err instanceof Error ? `${err.name}: ${err.message}` : String(err)).slice(0, 2000);
 

@@ -2,6 +2,7 @@
 /** Getting around: the sidebar on wide screens, five tabs on phones, and the light/dark switch. */
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { LinkWait } from './button.tsx';
 import { GROUPS, Icon } from './nav-items.tsx';
 
 /** Which menu item a page belongs to: the margin check is part of campaigns, the plan part of settings. */
@@ -16,7 +17,7 @@ export function SideNav({ admin }: { admin: boolean }) {
   const active = activeHref(usePathname());
   const link = (href: string, label: string, icon: string) => (
     <Link key={href} href={href} aria-current={active === href ? 'page' : undefined}
-      className={`flex items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-[13.5px] ${active === href ? 'bg-card font-bold text-ink ring-1 ring-line' : 'font-medium text-muted hover:bg-raised hover:text-ink'}`}><Icon name={icon} size={16} />{label}</Link>
+      className={`flex items-center gap-2.5 rounded-[10px] px-2.5 py-[9px] text-[13.5px] ${active === href ? 'bg-card font-bold text-ink ring-1 ring-line' : 'font-medium text-muted hover:bg-raised hover:text-ink'}`}><Icon name={icon} size={16} />{label}<LinkWait /></Link>
   );
   return (
     <nav aria-label="Main" className="flex flex-col gap-5">
@@ -44,6 +45,7 @@ export function BottomNav({ waiting }: { waiting: boolean }) {
             {on && <span className="absolute top-0 h-[2.5px] w-7 rounded-b bg-brand" />}
             <span className="relative"><Icon name={icon} size={21} />{href === '/campaigns' && waiting && <span className="absolute -top-px -right-1 h-2 w-2 rounded-full border-[1.5px] border-paper bg-brand" />}</span>
             <span className="max-w-full truncate">{label}{href === '/campaigns' && waiting && <span className="sr-only">, waiting for you</span>}</span>
+            <span className="absolute top-1 right-2"><LinkWait className="h-3 w-3" /></span>
           </Link>
         );
       })}

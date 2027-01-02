@@ -12,5 +12,5 @@ export async function GET(req: Request, { params }: { params: Promise<{ set: str
   if (!row) return new Response('Not found.', { status: 404 });
   const download = new URL(req.url).searchParams.has('download');
   return new Response(streamed(row.data), { headers: { 'Content-Type': row.mime, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff',
-    ...(download ? { 'Content-Disposition': `attachment; filename="banner-${size}.jpg"` } : {}) } });
+    ...(download ? { 'Content-Disposition': `attachment; filename="banner-${size}.${row.mime === 'image/gif' ? 'gif' : 'jpg'}"` } : {}) } });
 }
